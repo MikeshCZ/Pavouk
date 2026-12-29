@@ -1,6 +1,7 @@
 //! Převod DOM na řádky textu o dané šířce.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 use ego_tree::{NodeId, NodeRef};
 use ratatui::style::{Color, Modifier, Style};
@@ -120,14 +121,31 @@ pub fn render(page: &Page, width: usize, images: Option<&Sizes>, frames: bool, a
     Layout { lines, pictures, wanted, items: r.items, positions, anchors: map, main }
 }
 
+/// Umí terminál 24bitové barvy?
+pub fn truecolor() -> bool {
+    static SUPPORTED: LazyLock<bool> =
+        LazyLock::new(|| std::env::var("COLORTERM").is_ok_and(|v| matches!(v.as_str(), "truecolor" | "24bit")));
+    *SUPPORTED
+}
+
 fn heading_style(style: Style, name: &str) -> Style {
     let bold = style.add_modifier(Modifier::BOLD);
     match name {
         "h1" => bold.fg(Color::Magenta).add_modifier(Modifier::UNDERLINED),
-        "h2" => bold.fg(Color::Magenta),
-        "h3" => bold.fg(Color::Yellow),
-        _ => bold,
+        _ => bold.fg(heading_color(name, truecolor())),
     }
+}
+
+/// Barvy nadpisů h2 až h6 z palety Catppuccin Mocha a k nim nejbližší z 256 barev.
+fn heading_color(name: &str, truecolor: bool) -> Color {
+    let (rgb, indexed) = match name {
+        "h2" => (0xfab387, 216), // peach
+        "h3" => (0xf9e2af, 223), // yellow
+        "h4" => (0xa6e3a1, 151), // green
+        "h5" => (0x74c7ec, 117), // sapphire
+        _ => (0xb4befe, 147),    // lavender
+    };
+    if truecolor { Color::from_u32(rgb) } else { Color::Indexed(indexed) }
 }
 
 /// Vnitřní název kotvy hlavního obsahu; skutečné id nemůže obsahovat řídicí znak.
@@ -1141,6 +1159,17 @@ mod tests {
         let found: Vec<_> =
             p.html.tree.root().descendants().filter(|n| tag(*n) == "img").map(image_source).collect();
         assert_eq!(found, [Some("/a"), Some("/b"), None]);
+    }
+
+    #[test]
+    fn headings_have_own_colors() {
+        assert_eq!(heading_color("h2", true), Color::Rgb(0xfa, 0xb3, 0x87));
+        assert_eq!(heading_color("h6", false), Color::Indexed(147));
+        let html: String = (1..=6).map(|n| format!("<h{n}>x</h{n}>")).collect();
+        let l = render(&page(&html), 40, None, true, None);
+        let colors: Vec<_> = l.lines.iter().flatten().filter(|s| s.text == "x").filter_map(|s| s.style.fg).collect();
+        assert_eq!(colors[0], Color::Magenta);
+        assert_eq!(colors.iter().collect::<HashSet<_>>().len(), 6);
     }
 
     #[test]

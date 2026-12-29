@@ -29,7 +29,7 @@ use crate::js;
 use crate::net::{self, Request, Response, escape};
 use crate::page::{Kind, Page, clean};
 use crate::reader::{self, Article};
-use crate::render::{Item, Layout, Line, line_text, render};
+use crate::render::{Item, Layout, Line, line_text, render, truecolor};
 
 const TEXT_WIDTH: u16 = 100;
 /// V režimu čtení jsou řádky kratší, lépe se sledují očima.
@@ -418,7 +418,7 @@ impl App {
             reader: false,
             area,
             tab_row: Rect::ZERO,
-            truecolor: std::env::var("COLORTERM").is_ok_and(|v| matches!(v.as_str(), "truecolor" | "24bit")),
+            truecolor: truecolor(),
             redraw: false,
             quit: false,
         };
