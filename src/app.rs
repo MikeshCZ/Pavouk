@@ -31,8 +31,14 @@ use crate::page::{Kind, Page, clean};
 use crate::render::{Item, Layout, Line, line_text, render};
 
 const TEXT_WIDTH: u16 = 100;
-/// Barva rámečku stránky a dialogů.
+/// Od téhle výšky terminálu má lišta panelů vlastní rámeček.
+const FRAMED_TABS: u16 = 16;
+/// Dočasná barva rámečků, kterou `tint` po nakreslení nahradí přechodem.
 const FRAME: Style = Style::new().fg(Color::Magenta);
+/// Odstíny pavouka z loga, od levého horního rohu k pravému dolnímu.
+const PURPLE: [(u8, u8, u8); 4] = [(0xc0, 0x84, 0xfc), (0xa8, 0x55, 0xf7), (0x93, 0x33, 0xea), (0x6b, 0x21, 0xa8)];
+/// Nejbližší barvy pro terminály, které umí jen 256 barev.
+const PURPLE_256: [u8; 4] = [141, 135, 93, 55];
 const MAX_HISTORY: usize = 30;
 const MAX_CLOSED: usize = 10;
 /// Příkaz, který otevře adresu ve výchozí aplikaci.
@@ -228,6 +234,10 @@ struct App {
     wide: bool,
     /// Oblast s textem stránky při posledním kreslení.
     area: Rect,
+    /// Řádek s panely při posledním kreslení, prázdný při jediném panelu.
+    tab_row: Rect,
+    /// Terminál umí 24bitové barvy.
+    truecolor: bool,
     /// Překreslit celý terminál. Po obrázcích by jinak u písem se spřežkami mohly zůstat zbytky.
     redraw: bool,
     quit: bool,
@@ -289,11 +299,11 @@ fn internal_page(url: Url, bookmarks: &Bookmarks) -> Option<Page> {
             <input type=submit value=Hledat></form>
             <p><b>:</b> adresa &nbsp; <b>f</b> výběr odkazu &nbsp; <b>/</b> hledání na stránce &nbsp;
             <b>q</b> konec &nbsp; <a href='about:help'>Nápověda (?)</a></p>
-            <h2>Záložky</h2>{}",
+            <fieldset><legend>Záložky</legend>{}</fieldset>",
             bookmarks.html()
         ),
         "blank" => "<title>Nový panel</title>".to_string(),
-        "bookmarks" => format!("<title>Záložky</title><h1>Záložky</h1>{}", bookmarks.html()),
+        "bookmarks" => format!("<title>Záložky</title><fieldset><legend>Záložky</legend>{}</fieldset>", bookmarks.html()),
         _ => return None,
     };
     Some(Page::new(Request::get(url.clone()), Response { url, status: 200, html }))
@@ -342,6 +352,8 @@ impl App {
             bookmarks,
             wide: false,
             area,
+            tab_row: Rect::ZERO,
+            truecolor: std::env::var("COLORTERM").is_ok_and(|v| matches!(v.as_str(), "truecolor" | "24bit")),
             redraw: false,
             quit: false,
         };
@@ -1052,9 +1064,10 @@ impl App {
         match mouse.kind {
             MouseEventKind::ScrollDown => self.scroll(3),
             MouseEventKind::ScrollUp => self.scroll(-3),
-            MouseEventKind::Down(MouseButton::Left) if mouse.row == 0 && self.tabs.len() > 1 => {
-                let bar = self.tab_bar(self.area.width + 2);
-                if let Some(hit) = bar.iter().find(|(_, x, w)| (*x..x + w).contains(&mouse.column)) {
+            MouseEventKind::Down(MouseButton::Left) if self.tab_row.contains((mouse.column, mouse.row).into()) => {
+                let column = mouse.column - self.tab_row.x;
+                let bar = self.tab_bar(self.tab_row.width);
+                if let Some(hit) = bar.iter().find(|(_, x, w)| (*x..x + w).contains(&column)) {
                     self.switch(hit.0);
                 }
             }
@@ -1088,27 +1101,42 @@ impl App {
     fn draw(&mut self, frame: &mut Frame) {
         let full = frame.area();
         // Lišta panelů se objeví, až když je jich víc.
-        let bar = (self.tabs.len() > 1) as u16;
+        // V nízkém terminálu zůstane bez rámečku, aby zbylo místo na stránku.
+        let bar = match self.tabs.len() {
+            1 => 0,
+            _ if full.height < FRAMED_TABS => 1,
+            _ => 3,
+        };
         if full.height < 3 + bar || full.width < 12 {
             return;
         }
         let outline = Rect { y: full.y + bar, height: full.height - bar, ..full };
         let block = Block::bordered().border_type(BorderType::Rounded).border_style(FRAME);
         let area = block.inner(outline);
+        let tabs = Rect { height: bar, ..full };
+        self.tab_row = if bar == 3 { block.inner(tabs) } else { tabs };
         if area != self.area {
             self.area = area;
             self.fit();
         }
+        if bar == 3 {
+            (&block).render(tabs, frame.buffer_mut());
+            draw_label(frame.buffer_mut(), tabs.x + 2, tabs.y, "Panely", Style::new().add_modifier(Modifier::BOLD), TOP);
+        }
         block.render(outline, frame.buffer_mut());
         self.draw_page(frame.buffer_mut());
         if bar > 0 {
-            self.draw_tabs(frame.buffer_mut(), full);
+            self.draw_tabs(frame.buffer_mut(), self.tab_row);
         }
         self.draw_header(frame.buffer_mut(), Rect { height: 1, ..outline });
         let bottom = Rect::new(full.x, full.bottom() - 1, full.width, 1);
         if let Some(x) = self.draw_footer(frame.buffer_mut(), bottom) {
             frame.set_cursor_position((x, bottom.y));
         }
+        if bar == 3 {
+            tint(frame.buffer_mut(), tabs, self.truecolor);
+        }
+        tint(frame.buffer_mut(), outline, self.truecolor);
         if let Mode::Select { field, index } = self.mode {
             self.draw_select(frame.buffer_mut(), field, index);
         }
@@ -1242,7 +1270,7 @@ impl App {
             let bold = Style::new().add_modifier(Modifier::BOLD);
             let end = area.right() - 3;
             buf.set_string(area.x + 2, area.y, BOTTOM.0, FRAME);
-            buf.set_string(area.x + 3, area.y, " ".repeat((end - area.x - 3) as usize), Style::default());
+            buf.set_string(area.x + 3, area.y, " ".repeat((end - area.x - 3) as usize), Style::new().fg(Color::Reset));
             buf.set_string(end, area.y, BOTTOM.1, FRAME);
             let (x, _) = buf.set_stringn(area.x + 3, area.y, &label, width / 2, bold);
             let room = end.saturating_sub(x + 1) as usize;
@@ -1305,6 +1333,7 @@ impl App {
         let block = Block::bordered().border_type(BorderType::Rounded).border_style(FRAME);
         let inner = block.inner(area);
         block.render(area, buf);
+        tint(buf, area, self.truecolor);
         let first = (index + 1).saturating_sub(inner.height as usize);
         for (row, (i, (_, label))) in options.iter().enumerate().skip(first).take(inner.height as usize).enumerate() {
             let line = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
@@ -1329,8 +1358,40 @@ const BOTTOM: (&str, &str) = ("┘", "└");
 /// Vsadí popisek do hrany rámečku. Vrací sloupec za ním.
 fn draw_label(buf: &mut Buffer, x: u16, y: u16, text: &str, style: Style, ends: (&str, &str)) -> u16 {
     let x = buf.set_stringn(x, y, ends.0, 1, FRAME).0;
+    // Bez vlastní barvy by popisek převzal barvu hrany pod sebou.
+    let style = Style::new().fg(Color::Reset).patch(style);
     let x = buf.set_stringn(x, y, text, usize::MAX, style).0;
     buf.set_stringn(x, y, ends.1, 1, FRAME).0
+}
+
+/// Obarví hrany rámečku přechodem přes celou obrazovku, takže sousední rámečky na sebe navazují.
+/// Popisky a značky v hraně mají vlastní barvu a nemění se.
+fn tint(buf: &mut Buffer, frame: Rect, truecolor: bool) {
+    let screen = buf.area;
+    for position in frame.positions() {
+        let edge = position.x == frame.x
+            || position.x + 1 == frame.right()
+            || position.y == frame.y
+            || position.y + 1 == frame.bottom();
+        if edge && Some(buf[position].fg) == FRAME.fg {
+            let part = |at: u16, size: u16| f32::from(at) / f32::from(size.max(2) - 1);
+            let t = (part(position.x - screen.x, screen.width) + part(position.y - screen.y, screen.height)) / 2.0;
+            buf[position].fg = purple(t, truecolor);
+        }
+    }
+}
+
+/// Barva přechodu v místě `t` od 0 do 1.
+fn purple(t: f32, truecolor: bool) -> Color {
+    let last = PURPLE.len() - 1;
+    let t = t.clamp(0.0, 1.0) * last as f32;
+    if !truecolor {
+        return Color::Indexed(PURPLE_256[t.round() as usize]);
+    }
+    let i = (t as usize).min(last - 1);
+    let (from, to) = (PURPLE[i], PURPLE[i + 1]);
+    let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * (t - i as f32)).round() as u8;
+    Color::Rgb(mix(from.0, to.0), mix(from.1, to.1), mix(from.2, to.2))
 }
 
 fn item_at(line: &Line, column: usize) -> Option<usize> {
@@ -1446,6 +1507,26 @@ mod tests {
         assert_eq!(matches("Kůň a KŮŇ", "kůň"), [(0, 3), (6, 3)]);
         assert_eq!(matches("日本 a", "A"), [(5, 1)]);
         assert!(matches("abc", "").is_empty());
+    }
+
+    #[test]
+    fn frame_fades_through_logo_colors() {
+        let steps = [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0];
+        let shades = PURPLE.map(|(r, g, b)| Color::Rgb(r, g, b));
+        assert_eq!(steps.map(|t| purple(t, true)), shades);
+        assert_eq!(steps.map(|t| purple(t, false)), PURPLE_256.map(Color::Indexed));
+
+        let area = Rect::new(0, 0, 10, 4);
+        let mut buf = Buffer::empty(area);
+        Block::bordered().border_style(FRAME).render(area, &mut buf);
+        draw_label(&mut buf, 2, 0, "x", Style::new().fg(Color::Blue), TOP);
+        draw_label(&mut buf, 5, 0, "x", Style::new(), TOP);
+        tint(&mut buf, area, true);
+        assert_eq!(buf[(0, 0)].fg, shades[0]);
+        assert_eq!(buf[(9, 3)].fg, shades[3]);
+        assert_eq!(buf[(3, 0)].fg, Color::Blue);
+        assert_eq!(buf[(6, 0)].fg, Color::Reset);
+        assert!(buf.content.iter().all(|c| Some(c.fg) != FRAME.fg));
     }
 
     #[test]
