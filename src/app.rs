@@ -20,7 +20,8 @@ use ratatui::crossterm::execute;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::{Block, BorderType, Clear, Widget};
-use ratatui_image::picker::Picker;
+use ratatui_image::picker::cap_parser::QueryStdioOptions;
+use ratatui_image::picker::{Capability, Picker, ProtocolType};
 use ratatui_image::sliced::{SignedPosition, SlicedImage};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use url::Url;
@@ -30,7 +31,7 @@ use crate::images::{self, Sizes, Store};
 use crate::js;
 use crate::net::{self, Request, Response, escape};
 use crate::page::{Kind, Page, clean};
-use crate::player::{self, Playback};
+use crate::player::{self, Playback, Window};
 use crate::reader::{self, Article};
 use crate::render::{Item, Layout, Line, Media, line_text, render, truecolor};
 
@@ -341,6 +342,8 @@ struct App {
     tab_row: Rect,
     /// Terminál umí 24bitové barvy.
     truecolor: bool,
+    /// Terminál umí číst snímky videa ze sdílené paměti.
+    shared_memory: bool,
     /// Překreslit celý terminál. Po obrázcích by jinak u písem se spřežkami mohly zůstat zbytky.
     redraw: bool,
     /// Přehrávání, které spustí hlavní smyčka. Potřebuje pro sebe celý terminál.
@@ -358,6 +361,7 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
     })?;
     // Dotaz na grafiku musí proběhnout dřív, než začneme číst klávesy.
     let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
+    let shared_memory = shares_memory(&picker);
     // Ratatui při pádu obnoví terminál, ale o myši a vkládání neví.
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -373,6 +377,7 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
         let size = terminal.size()?;
         let mut app = App::new(Rect::new(1, 1, size.width.saturating_sub(2), size.height.saturating_sub(2)), picker);
         app.reader = reader;
+        app.shared_memory = shared_memory;
         if let Some(url) = url {
             // Navigace zprávu smaže, varování o cookies a záložkách ale musí být vidět.
             let warning = app.message.take();
@@ -396,6 +401,10 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
             while let Ok((id, result)) = app.rx.try_recv() {
                 app.loaded(id, result);
             }
+            // Rámeček musí být na obrazovce dřív, než do něj mpv začne kreslit.
+            if app.playback.as_ref().is_some_and(|p| p.window.is_some()) {
+                terminal.draw(|f| app.draw(f))?;
+            }
             // Až po doručení odpovědí, ať stažený dokument nečeká na další událost.
             if let Some(playback) = app.playback.take() {
                 app.message = player::play(&playback).err();
@@ -411,6 +420,16 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
     let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
     result
+}
+
+/// Zeptá se terminálu, jestli umí číst obrázky ze sdílené paměti. Přes SSH například nemůže.
+/// Ptá se zvlášť, aby ji nepoužily i obrázky stránky: co by se nestihlo vykreslit, zůstalo by v ní viset.
+fn shares_memory(picker: &Picker) -> bool {
+    if picker.protocol_type() != ProtocolType::Kitty {
+        return false;
+    }
+    let probe = QueryStdioOptions { kitty_shared_memory_object: QueryStdioOptions::probe_kitty_smo(), ..Default::default() };
+    Picker::from_query_stdio_with_options(probe).is_ok_and(|p| p.capabilities().contains(&Capability::KittySharedMemory))
 }
 
 fn internal_page(url: Url, bookmarks: &Bookmarks) -> Option<Page> {
@@ -478,6 +497,7 @@ impl App {
             area,
             tab_row: Rect::ZERO,
             truecolor: truecolor(),
+            shared_memory: false,
             redraw: false,
             playback: None,
             quit: false,
@@ -756,7 +776,10 @@ impl App {
         }
         match player::playable(&url) {
             Ok(target) if available => {
-                self.playback = Some(Playback { target, kind, protocol, temporary: false });
+                // V tmuxu mpv neví, kde na obrazovce leží jeho část okna.
+                let windowed = kind == Media::Video && protocol == ProtocolType::Kitty && !self.images.tmux();
+                let window = if windowed { Window::new(self.area, self.images.font(), self.shared_memory) } else { None };
+                self.playback = Some(Playback { target, kind, protocol, temporary: false, window });
             }
             Ok(target) => self.launch(&target),
             Err(e) => self.message = Some(e),
@@ -772,7 +795,7 @@ impl App {
             return self.open_document(url);
         }
         match if temporary { player::save(url, data) } else { player::playable(url) } {
-            Ok(target) => self.playback = Some(Playback { target, kind: Media::Document, protocol, temporary }),
+            Ok(target) => self.playback = Some(Playback { target, kind: Media::Document, protocol, temporary, window: None }),
             Err(e) => self.message = Some(e),
         }
     }
@@ -1363,6 +1386,28 @@ impl App {
         if let Mode::Select { field, index } = self.mode {
             self.draw_select(frame.buffer_mut(), field, index);
         }
+        if let Some(window) = self.playback.as_ref().and_then(|p| p.window) {
+            self.draw_window(frame.buffer_mut(), window.area);
+        }
+    }
+
+    /// Rámeček pro video. Samotné video do něj kreslí `mpv`, do té doby je v něm jen upozornění.
+    fn draw_window(&self, buf: &mut Buffer, video: Rect) {
+        let area = Rect::new(video.x - 1, video.y - 1, video.width + 2, video.height + 2);
+        // Terminál se mohl těsně před přehráním zmenšit.
+        if area.intersection(buf.area) != area {
+            return;
+        }
+        Clear.render(area, buf);
+        Block::bordered().border_type(BorderType::Rounded).border_style(FRAME).render(area, buf);
+        let room = video.width.saturating_sub(4) as usize;
+        let keys = shorten("mezerník pauza   ← → posun   9 0 hlasitost   q zpět", room);
+        draw_label(buf, area.x + 2, area.y, "Video", Style::new().add_modifier(Modifier::BOLD), TOP);
+        draw_label(buf, area.x + 2, area.bottom() - 1, &keys, Style::new().fg(Color::DarkGray), BOTTOM);
+        tint(buf, area, self.truecolor);
+        let text = "Načítám video…";
+        let x = video.x + video.width.saturating_sub(text.width() as u16) / 2;
+        buf.set_string(x, video.y + video.height / 2, text, Style::new().fg(Color::Yellow));
     }
 
     fn draw_page(&mut self, buf: &mut Buffer) {

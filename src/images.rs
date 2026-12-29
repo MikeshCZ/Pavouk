@@ -177,6 +177,10 @@ impl Store {
         self.picker.protocol_type()
     }
 
+    pub fn tmux(&self) -> bool {
+        self.picker.tmux_detected()
+    }
+
     pub fn font(&self) -> (u32, u32) {
         font(&self.picker)
     }

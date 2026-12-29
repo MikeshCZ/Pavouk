@@ -13,6 +13,7 @@ use ratatui::crossterm::event::{
 };
 use ratatui::crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, disable_raw_mode, enable_raw_mode};
 use ratatui::crossterm::{execute, queue};
+use ratatui::layout::Rect;
 use ratatui_image::picker::ProtocolType;
 use url::Url;
 
@@ -31,6 +32,67 @@ pub struct Playback {
     pub protocol: ProtocolType,
     /// Soubor vznikl jen pro zobrazení a má se pak smazat i se složkou.
     pub temporary: bool,
+    /// Místo pro video uprostřed stránky. Bez něj dostane program celou obrazovku.
+    pub window: Option<Window>,
+}
+
+/// Okno s videem, kolem kterého zůstane vidět stránka.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Window {
+    /// Plocha videa ve znacích, bez rámečku.
+    pub area: Rect,
+    /// Tatáž plocha v bodech.
+    size: (u32, u32),
+    /// Terminál si snímky přečte ze sdílené paměti.
+    shared: bool,
+}
+
+impl Window {
+    /// Užší okno by nemělo smysl, video pak dostane celou obrazovku.
+    const MIN_COLUMNS: u16 = 24;
+
+    /// Okno 16:9 uprostřed `room`, kolem kterého zbude místo na rámeček. `font` jsou rozměry znaku v bodech.
+    pub fn new(room: Rect, font: (u32, u32), shared: bool) -> Option<Self> {
+        // Snímky se posílají nekomprimované. Bez sdílené paměti jdou navíc jako text a větší by terminál nestíhal.
+        let limit = if shared { 1280 } else { 640 };
+        let (columns, rows) = (room.width.saturating_sub(2), room.height.saturating_sub(2));
+        let width = limit.min(u32::from(columns) * font.0).min(u32::from(rows) * font.1 * 16 / 9);
+        // Celé znaky, ať mezi videem a rámečkem nezůstane mezera.
+        let columns = (width / font.0) as u16;
+        let rows = ((width * 9 / 16).div_ceil(font.1) as u16).min(rows);
+        if columns < Self::MIN_COLUMNS || rows == 0 {
+            return None;
+        }
+        let area = Rect::new(room.x + (room.width - columns) / 2, room.y + (room.height - rows) / 2, columns, rows);
+        Some(Self { area, size: (u32::from(columns) * font.0, u32::from(rows) * font.1), shared })
+    }
+
+    fn arguments(&self) -> Vec<OsString> {
+        let mut arguments: Vec<OsString> = [
+            // Nastavení uživatele počítá s běžným oknem, tady by mohlo přehrávání zpomalit nebo posunout.
+            "--no-config",
+            "--profile=sw-fast",
+            "--vo-kitty-alt-screen=no",
+            "--vo-kitty-config-clear=no",
+            // Ovládací lišta by myš hledala podle celé obrazovky, ne podle okna.
+            "--osc=no",
+            // Video z webu se rozjede, až má pár vteřin do zásoby.
+            "--cache-pause-initial=yes",
+            "--cache-pause-wait=5",
+        ]
+        .map(OsString::from)
+        .into();
+        let numbers = [
+            ("width", self.size.0),
+            ("height", self.size.1),
+            // Sloupce a řádky se v mpv počítají od jedné.
+            ("left", u32::from(self.area.x) + 1),
+            ("top", u32::from(self.area.y) + 1),
+        ];
+        arguments.extend(numbers.map(|(name, value)| format!("--vo-kitty-{name}={value}").into()));
+        arguments.push(if self.shared { "--vo-kitty-use-shm=yes" } else { "--vf=lavfi=[fps=fps='min(source_fps,30)']" }.into());
+        arguments
+    }
 }
 
 /// Co předat jinému programu, aby otevřel zvuk, video nebo PDF.
@@ -134,13 +196,22 @@ pub fn play(playback: &Playback) -> Result<(), String> {
 
 fn hand_over(playback: &Playback) -> io::Result<ExitStatus> {
     let mut out = io::stdout();
-    queue!(out, DisableMouseCapture, DisableBracketedPaste, Clear(ClearType::All), MoveTo(0, 0), Show)?;
+    queue!(out, DisableMouseCapture, DisableBracketedPaste)?;
+    if playback.window.is_none() {
+        queue!(out, Clear(ClearType::All), MoveTo(0, 0), Show)?;
+    }
     if playback.kind == Media::Audio {
         writeln!(out, "Přehrávám zvuk.  mezerník: pauza   ← →: posun   9 0: hlasitost   q: zpět do Pavouka\n")?;
     }
     out.flush()?;
     disable_raw_mode()?;
-    let status = Command::new(program(playback.kind)).args(arguments(playback)).status();
+    let run = |window| Command::new(program(playback.kind)).args(arguments(playback, window)).status();
+    let mut status = run(playback.window);
+    // Kódem 1 skončí starší mpv, které přepínače pro okno nezná. Celou obrazovku ale umí.
+    if playback.window.is_some() && status.as_ref().is_ok_and(|s| s.code() == Some(1)) {
+        execute!(out, Clear(ClearType::All), MoveTo(0, 0))?;
+        status = run(None);
+    }
 
     // Program po sobě mohl přepnout na běžnou obrazovku.
     enable_raw_mode()?;
@@ -152,7 +223,7 @@ fn hand_over(playback: &Playback) -> io::Result<ExitStatus> {
     status
 }
 
-fn arguments(playback: &Playback) -> Vec<OsString> {
+fn arguments(playback: &Playback, window: Option<Window>) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = match playback.kind {
         // Dostává vždy úplnou cestu k místnímu souboru.
         Media::Document => return vec![playback.target.clone()],
@@ -164,7 +235,9 @@ fn arguments(playback: &Playback) -> Vec<OsString> {
                 ProtocolType::Halfblocks => "--vo=tct",
             };
             let colors = if truecolor() { "--vo-tct-256=no" } else { "--vo-tct-256=yes" };
-            vec![output.into(), colors.into(), "--really-quiet".into()]
+            let mut arguments = vec![output.into(), colors.into(), "--really-quiet".into()];
+            arguments.extend(window.iter().flat_map(Window::arguments));
+            arguments
         }
         Media::Audio => vec!["--no-video".into(), "--force-window=no".into(), "--term-osd-bar=yes".into()],
     };
@@ -218,9 +291,40 @@ mod tests {
             kind: Media::Video,
             protocol: ProtocolType::Kitty,
             temporary: false,
+            window: None,
         };
-        let arguments = arguments(&playback);
-        assert_eq!(arguments[0], OsStr::new("--vo=kitty,tct"));
-        assert_eq!(arguments[arguments.len() - 2..], ["--", "--script=x"]);
+        let window = Window::new(Rect::new(1, 1, 130, 41), (20, 40), true);
+        for arguments in [arguments(&playback, None), arguments(&playback, window)] {
+            assert_eq!(arguments[0], OsStr::new("--vo=kitty,tct"));
+            assert_eq!(arguments[arguments.len() - 2..], ["--", "--script=x"]);
+        }
+    }
+
+    #[test]
+    fn window_is_centered_and_limited() {
+        let room = Rect::new(1, 1, 130, 41);
+        let window = Window::new(room, (20, 40), true).unwrap();
+        assert_eq!((window.area, window.size), (Rect::new(34, 12, 64, 18), (1280, 720)));
+        let arguments = window.arguments();
+        for expected in ["--vo-kitty-left=35", "--vo-kitty-top=13", "--vo-kitty-use-shm=yes"] {
+            assert!(arguments.contains(&expected.into()), "{expected}");
+        }
+
+        // Bez sdílené paměti je okno menší a snímků posílá míň.
+        let slow = Window::new(room, (20, 40), false).unwrap();
+        assert_eq!(slow.size, (640, 360));
+        assert!(!slow.arguments().contains(&"--vo-kitty-use-shm=yes".into()));
+
+        // Rámeček se do stránky vejde v každém terminálu, nebo okno vůbec nevznikne.
+        for (width, height) in (0..200).flat_map(|w| (0..60).map(move |h| (w, h))) {
+            let room = Rect::new(1, 4, width, height);
+            for font in [(7, 15), (9, 19), (20, 40)] {
+                if let Some(Window { area, .. }) = Window::new(room, font, true) {
+                    assert!(area.x > room.x && area.right() < room.right(), "{room} {area}");
+                    assert!(area.y > room.y && area.bottom() < room.bottom(), "{room} {area}");
+                }
+            }
+        }
+        assert_eq!(Window::new(Rect::new(1, 1, 20, 10), (20, 40), true), None);
     }
 }
