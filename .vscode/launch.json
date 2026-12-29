@@ -1,0 +1,55 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": { "args": ["build", "--bin=pavouk"] },
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "terminal": "integrated"
+        },
+        {
+            "name": "Debug: zadat adresu",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": { "args": ["build", "--bin=pavouk"] },
+            "args": ["${input:adresa}"],
+            "cwd": "${workspaceFolder}",
+            "terminal": "integrated"
+        },
+        {
+            "name": "Debug: --dump",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": { "args": ["build", "--bin=pavouk"] },
+            "args": ["--dump", "--width", "80", "${input:adresa}"],
+            "cwd": "${workspaceFolder}",
+            "terminal": "integrated"
+        },
+        {
+            "name": "Debug: testy",
+            "type": "lldb",
+            "request": "launch",
+            "cargo": { "args": ["test", "--no-run", "--bin=pavouk"] },
+            "args": ["${input:filtrTestu}"],
+            "cwd": "${workspaceFolder}",
+            "terminal": "integrated"
+        }
+    ],
+    "inputs": [
+        {
+            "id": "adresa",
+            "type": "promptString",
+            "description": "Adresa, soubor nebo hledaný výraz",
+            "default": "cs.wikipedia.org"
+        },
+        {
+            "id": "filtrTestu",
+            "type": "promptString",
+            "description": "Část názvu testu (prázdné = všechny)",
+            "default": ""
+        }
+    ]
+}
