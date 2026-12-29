@@ -18,16 +18,18 @@ Použití:
   pavouk --dump [--reader] [--width N] ADRESA    vypíše stránku jako text a skončí
 
   --reader    režim čtení: z článku zobrazí jen text bez okolí stránky
-  --style     ukázková stránka se všemi styly a prvky, s --dump ji vypíše jako text
+  --style     ukázková stránka se všemi styly a prvky
+  --readme    popis programu: instalace, ovládání a omezení
+  --license   text licence GPL-3.0
+
+Spolu s --dump se i tyto stránky vypíšou jako text.
 
 V prohlížeči zobrazí nápovědu klávesa „?“.";
-
-const STYLE_URL: &str = "about:style";
 
 fn main() -> ExitCode {
     let mut dump = false;
     let mut reader = false;
-    let mut style = false;
+    let mut internal = None;
     let mut width = 80;
     let mut words = Vec::new();
     let mut args = std::env::args().skip(1);
@@ -39,7 +41,10 @@ fn main() -> ExitCode {
             }
             "--dump" => dump = true,
             "--reader" => reader = true,
-            "--style" => style = true,
+            "--style" | "--readme" | "--license" if internal.is_some() => {
+                return fail("--style, --readme a --license nejdou spojit");
+            }
+            "--style" | "--readme" | "--license" => internal = Some(arg.replace("--", "about:")),
             "--width" => match args.next().and_then(|w| w.parse().ok()) {
                 Some(w) => width = w,
                 None => return fail("--width potřebuje číslo"),
@@ -48,11 +53,10 @@ fn main() -> ExitCode {
             _ => words.push(arg),
         }
     }
-    if style && !words.is_empty() {
-        return fail("--style se zadává bez adresy");
+    if internal.is_some() && !words.is_empty() {
+        return fail("--style, --readme a --license se zadávají bez adresy");
     }
-    let input = if style { STYLE_URL.to_string() } else { words.join(" ") };
-    let url = net::parse_input(&input);
+    let url = net::parse_input(&internal.unwrap_or_else(|| words.join(" ")));
     if dump {
         let Some(url) = url else { return fail("Chybí adresa") };
         return match dump_page(url, width, reader) {
@@ -74,10 +78,10 @@ fn fail(message: &str) -> ExitCode {
 fn dump_page(url: url::Url, width: usize, reader: bool) -> Result<(), String> {
     use std::io::Write;
     let req = net::Request::get(url);
-    let res = if req.url.as_str() == STYLE_URL {
-        net::Response { url: req.url.clone(), status: 200, html: app::STYLE.into(), pdf: None }
-    } else {
-        net::fetch(&net::agent(), &req, false)?
+    let internal = if req.url.scheme() == "about" { app::static_page(req.url.path()) } else { None };
+    let res = match internal {
+        Some(html) => net::Response { url: req.url.clone(), status: 200, html, pdf: None },
+        None => net::fetch(&net::agent(), &req, false)?,
     };
     let page = page::Page::new(req, res);
     let article = if reader { reader::extract(&page) } else { None };

@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
+use pulldown_cmark::{Options, Parser};
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{
@@ -80,7 +81,8 @@ const HELP: &str = "<title>Nápověda</title><h1>Nápověda</h1>
 <tr><td>w<td>přepnout šířku textu
 <tr><td>Esc<td>zrušit načítání nebo výběr
 <tr><td>q, Ctrl+C<td>konec
-</table><p>Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Option a v Terminálu s Fn.</p>";
+</table><p>Další stránky: <a href='about:readme'>README</a>, <a href='about:style'>ukázka stylů a prvků</a>,
+<a href='about:license'>licence</a></p><p>Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Option a v Terminálu s Fn.</p>";
 
 /// Jak se mají stránky zobrazovat.
 #[derive(Clone, Copy, PartialEq)]
@@ -90,8 +92,28 @@ struct Look {
     reader: bool,
 }
 
-/// Ukázka všeho, co umí `render` zobrazit.
-pub const STYLE: &str = include_str!("style.html");
+/// Vnitřní stránky, které nezávisí na stavu programu, takže je umí vypsat i `--dump`.
+pub fn static_page(name: &str) -> Option<String> {
+    Some(match name {
+        "help" => HELP.to_string(),
+        // Ukázka všeho, co umí `render` zobrazit.
+        "style" => include_str!("style.html").to_string(),
+        "readme" => readme(),
+        "license" => format!("<title>Licence</title><pre>\n{}</pre>", escape(include_str!("../LICENSE"))),
+        "blank" => "<title>Nový panel</title>".to_string(),
+        _ => return None,
+    })
+}
+
+/// README zabalené v programu. Soubory z repozitáře nahradí jejich zabalené podoby.
+fn readme() -> String {
+    let text = include_str!("../README.md")
+        .replace("assets/logo-8bit-napis.png", "about:napis")
+        .replace("](LICENSE)", "](about:license)");
+    let mut html = String::from("<title>README</title>");
+    pulldown_cmark::html::push_html(&mut html, Parser::new_ext(&text, Options::ENABLE_TABLES));
+    html
+}
 
 struct View {
     page: Page,
@@ -366,8 +388,6 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
 
 fn internal_page(url: Url, bookmarks: &Bookmarks) -> Option<Page> {
     let html = match url.path() {
-        "help" => HELP.to_string(),
-        "style" => STYLE.to_string(),
         "home" => format!(
             "<title>Pavouk</title><img src='about:logo' width=180 alt=''><h1>Pavouk</h1>
             <form action='https://html.duckduckgo.com/html/'><input name=q size=40 placeholder='Hledat na webu'>
@@ -377,9 +397,8 @@ fn internal_page(url: Url, bookmarks: &Bookmarks) -> Option<Page> {
             <fieldset><legend>Záložky</legend>{}</fieldset>",
             bookmarks.html()
         ),
-        "blank" => "<title>Nový panel</title>".to_string(),
         "bookmarks" => format!("<title>Záložky</title><fieldset><legend>Záložky</legend>{}</fieldset>", bookmarks.html()),
-        _ => return None,
+        name => static_page(name)?,
     };
     Some(Page::new(Request::get(url.clone()), Response { url, status: 200, html, pdf: None }))
 }
@@ -1686,6 +1705,22 @@ mod tests {
         assert_eq!(matches("Kůň a KŮŇ", "kůň"), [(0, 3), (6, 3)]);
         assert_eq!(matches("日本 a", "A"), [(5, 1)]);
         assert!(matches("abc", "").is_empty());
+    }
+
+    #[test]
+    fn readme_is_self_contained() {
+        let page = internal_page(about("readme").url, &Bookmarks { path: None, list: Vec::new() }).unwrap();
+        let layout = render(&page, 100, None, true, None);
+        let text: Vec<_> = layout.lines.iter().map(line_text).collect();
+        assert!(text.iter().any(|l| l.starts_with("├─") && l.contains('┼')), "tabulky se nepřevedly");
+        // Odkaz na soubor v repozitáři by v programu nikam nevedl, `readme` ho musí nahradit.
+        for item in &layout.items {
+            let Item::Link(href) = item else { panic!("nečekaný prvek {item:?}") };
+            let known = href.strip_prefix("about:").is_some_and(|name| static_page(name).is_some());
+            assert!(href.starts_with("https://") || known, "{href}");
+        }
+        let html = readme();
+        assert!(html.contains("about:napis") && !html.contains("assets/logo"));
     }
 
     #[test]

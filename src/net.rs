@@ -167,11 +167,15 @@ fn image_page(url: &Url) -> String {
 
 /// Logo na domovskou stránku.
 const LOGO: &[u8] = include_bytes!("../assets/logo-8bit.png");
+/// Nápis v záhlaví README.
+const WORDMARK: &[u8] = include_bytes!("../assets/logo-8bit-napis.png");
 
 /// Stáhne obrázek. Při jakékoli chybě vrátí `None` a na stránce zůstane popisek.
 pub fn fetch_image(agent: &ureq::Agent, url: &Url, referer: Option<&str>) -> Option<Vec<u8>> {
-    if url.as_str() == "about:logo" {
-        return Some(LOGO.to_vec());
+    match url.as_str() {
+        "about:logo" => return Some(LOGO.to_vec()),
+        "about:napis" => return Some(WORDMARK.to_vec()),
+        _ => {}
     }
     if url.scheme() == "file" {
         let path = url.to_file_path().ok()?;

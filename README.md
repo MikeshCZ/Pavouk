@@ -26,6 +26,18 @@ Textový prohlížeč webu do terminálu. Je napsaný v Rustu nad knihovnou [Rat
 
 ## Instalace
 
+### Hotový program
+
+Archivy pro Linux a macOS (x86_64 i ARM) jsou ve [vydáních na GitHubu](https://github.com/MikeshCZ/Pavouk/releases). Rozbal je a soubor `pavouk` přesuň do složky, která je v `PATH`, například `~/.local/bin`. Na Linuxu je potřeba OpenSSL 3 a glibc 2.35 nebo novější.
+
+Program není podepsaný certifikátem Apple. Když ho macOS odmítne spustit, povol ho příkazem:
+
+```sh
+xattr -d com.apple.quarantine pavouk
+```
+
+### Ze zdrojového kódu
+
 Potřebuješ aktuální stabilní [Rust](https://www.rust-lang.org/tools/install), na Linuxu navíc překladač C, vývojové soubory OpenSSL a `pkg-config`:
 
 ```sh
@@ -69,6 +81,8 @@ pavouk cs.wikipedia.org                  # adresa, soubor nebo hledaný výraz
 pavouk --reader cs.wikipedia.org         # spustit v režimu čtení
 pavouk --dump --width 80 michalsara.cz   # výpis do textu, jde spojit s --reader
 pavouk --style                           # ukázka všech stylů a prvků, které umí zobrazit
+pavouk --readme                          # tento popis přímo v Pavoukovi
+pavouk --license                         # text licence
 ```
 
 ### Ovládání
@@ -160,6 +174,20 @@ cargo clippy --all-targets
 ```
 
 Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release. Vyžadují rozšíření rust-analyzer a CodeLLDB.
+
+### Vydání nové verze
+
+1. Zvyš `version` v `Cargo.toml`, spusť `cargo check`, aby se upravil i `Cargo.lock`, a změnu commitni.
+2. Označ ji stejným číslem a označení odešli:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+GitHub Actions pak program otestují, sestaví archivy pro všechny systémy a zveřejní je jako nové vydání. Když se označení neshoduje s verzí v `Cargo.toml`, vydání se zastaví. Sestavení nanečisto spustíš ručně na záložce Actions, nic se při něm nezveřejní.
+
+### Soubory
 
 | Soubor | Obsah |
 | --- | --- |
