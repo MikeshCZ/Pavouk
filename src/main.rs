@@ -4,6 +4,7 @@ mod images;
 mod js;
 mod net;
 mod page;
+mod player;
 mod reader;
 mod render;
 

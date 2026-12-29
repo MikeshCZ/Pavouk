@@ -11,6 +11,7 @@ Textový prohlížeč webu do terminálu. Je napsaný v Rustu nad knihovnou [Rat
 - panely, historie, záložky a hledání na stránce
 - formuláře a trvalé cookies
 - obrázky PNG, JPEG, GIF a WebP přes sixel, kitty nebo iTerm2 protokol, jinde složené ze znaků
+- zvuk a video se po kliknutí přehrají přímo v terminálu přes [mpv](https://mpv.io), bez něj ve výchozí aplikaci
 - režim čtení, který z článku nechá jen text bez okolí stránky
 - načtení stránky i s JavaScriptem přes headless Firefox
 - výpis stránky do prostého textu (`--dump`)
@@ -25,7 +26,7 @@ Textový prohlížeč webu do terminálu. Je napsaný v Rustu nad knihovnou [Rat
 
 ## Instalace
 
-Potřebuješ aktuální stabilní [Rust](https://www.rust-lang.org/tools/install), na Linuxu navíc vývojové soubory OpenSSL a `pkg-config`. Firefox je volitelný, používá ho jen klávesa `J`.
+Potřebuješ aktuální stabilní [Rust](https://www.rust-lang.org/tools/install), na Linuxu navíc vývojové soubory OpenSSL a `pkg-config`. Firefox je volitelný, používá ho jen klávesa `J`, a stejně tak `mpv` pro zvuk a video.
 
 V adresáři projektu spusť:
 
@@ -130,6 +131,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/net.rs` | stahování, kódování češtiny, adresní řádek |
 | `src/page.rs` | DOM, formuláře a jejich odeslání |
 | `src/reader.rs` | hledání článku pro režim čtení |
+| `src/player.rs` | přehrávání zvuku a videa |
 | `src/render.rs` | převod HTML na řádky textu |
 | `src/images.rs` | stahování a příprava obrázků |
 | `src/js.rs` | načítání přes headless Firefox (WebDriver BiDi) |

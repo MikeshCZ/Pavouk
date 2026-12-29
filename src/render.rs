@@ -24,6 +24,8 @@ const MIN_FIELD_FRAME: usize = 10;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
     Link(String),
+    /// Zvuk nebo video, přehraje je `player`.
+    Media { src: String, video: bool },
     Field(usize),
 }
 
@@ -710,13 +712,22 @@ impl<'a> Renderer<'a> {
     }
 
     fn media(&mut self, node: NodeRef<'a, Node>, ctx: Ctx) {
+        let playable = matches!(tag(node), "video" | "audio");
+        // Vnitřní ukázky smí nabídnout jen vnitřní stránka.
+        let internal = playable && self.page.url.scheme() == "about";
         let src = attr(node, "src")
             .or_else(|| node.descendants().find(|n| tag(*n) == "source").and_then(|n| attr(n, "src")))
-            .filter(|s| !s.is_empty() && !s.starts_with("about:"));
+            .filter(|s| !s.is_empty() && (internal || !s.starts_with("about:")));
         if let Some(src) = src {
             let title = attr(node, "title").map(|t| format!(": {t}")).unwrap_or_default();
             self.out.flush();
-            self.labelled_link(&format!("[{}{title}]", tag(node)), Some(src), ctx);
+            if playable && ctx.item.is_none() {
+                let item = self.item(Item::Media { src: src.to_string(), video: tag(node) == "video" });
+                let ctx = Ctx { item, style: ctx.style.fg(Color::Cyan), pre: false, ..ctx };
+                self.out.text(&format!("[▶ {}{title}]", tag(node)), ctx);
+            } else {
+                self.labelled_link(&format!("[{}{title}]", tag(node)), Some(src), ctx);
+            }
             self.out.flush();
         }
     }
@@ -1159,6 +1170,15 @@ mod tests {
         let found: Vec<_> =
             p.html.tree.root().descendants().filter(|n| tag(*n) == "img").map(image_source).collect();
         assert_eq!(found, [Some("/a"), Some("/b"), None]);
+    }
+
+    #[test]
+    fn media_are_playable() {
+        let html = "<video title=V><source src=/v.mp4></video><audio src=about:ukazka.mp3></audio><iframe src=/i></iframe>
+            <a href=/x><video src=/w.mp4></video></a>";
+        let l = render(&page(html), 40, None, false, None);
+        assert_eq!(l.items, [Item::Media { src: "/v.mp4".into(), video: true }, Item::Link("/i".into()), Item::Link("/x".into())]);
+        assert_eq!(line_text(&l.lines[0]), "[▶ video: V]");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Interaktivní rozhraní: historie, ovládání a kreslení.
 
+use std::ffi::OsStr;
 use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -28,6 +29,7 @@ use crate::images::{self, Sizes, Store};
 use crate::js;
 use crate::net::{self, Request, Response, escape};
 use crate::page::{Kind, Page, clean};
+use crate::player::{self, Playback};
 use crate::reader::{self, Article};
 use crate::render::{Item, Layout, Line, line_text, render, truecolor};
 
@@ -152,7 +154,7 @@ impl View {
     fn focused_field(&self) -> Option<usize> {
         match self.layout.items[self.focus?] {
             Item::Field(i) => Some(i),
-            Item::Link(_) => None,
+            Item::Link(_) | Item::Media { .. } => None,
         }
     }
 }
@@ -301,6 +303,8 @@ struct App {
     truecolor: bool,
     /// Překreslit celý terminál. Po obrázcích by jinak u písem se spřežkami mohly zůstat zbytky.
     redraw: bool,
+    /// Přehrávání, které spustí hlavní smyčka. Potřebuje pro sebe celý terminál.
+    playback: Option<Playback>,
     quit: bool,
 }
 
@@ -334,9 +338,13 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
             let wait = if app.tabs().any(|t| t.loading.is_some()) || app.images.busy() { 80 } else { 1000 };
             if event::poll(Duration::from_millis(wait))? {
                 app.event(event::read()?);
-                while !app.quit && event::poll(Duration::ZERO)? {
+                while !app.quit && app.playback.is_none() && event::poll(Duration::ZERO)? {
                     app.event(event::read()?);
                 }
+            }
+            if let Some(playback) = app.playback.take() {
+                app.message = player::play(&playback).err().map(|e| format!("Přehrávání se nepovedlo: {e}"));
+                app.redraw = true;
             }
             while let Ok((id, result)) = app.rx.try_recv() {
                 app.loaded(id, result);
@@ -420,6 +428,7 @@ impl App {
             tab_row: Rect::ZERO,
             truecolor: truecolor(),
             redraw: false,
+            playback: None,
             quit: false,
         };
         app.fit();
@@ -589,7 +598,7 @@ impl App {
                 Ok(url) => self.open_tab(Request::get(url), true),
                 Err(e) => self.message = Some(e),
             },
-            Item::Field(_) => self.message = Some("Do nového panelu jde otevřít jen odkaz".into()),
+            Item::Field(_) | Item::Media { .. } => self.message = Some("Do nového panelu jde otevřít jen odkaz".into()),
         }
     }
 
@@ -660,7 +669,25 @@ impl App {
         }
     }
 
+    /// Přehraje zvuk nebo video přes `mpv`, a když není, ve výchozí aplikaci systému.
+    fn play(&mut self, src: &str, video: bool) {
+        match self.link_target(src).and_then(|url| player::playable(&url)) {
+            Ok(target) if player::available() => {
+                self.playback = Some(Playback { target, video, protocol: self.images.protocol_type() });
+            }
+            Ok(target) => self.launch(&target),
+            Err(e) => self.message = Some(e),
+        }
+    }
+
     fn open_external(&mut self) {
+        if let Some(Item::Media { src, .. }) = self.tab.view.focus.map(|i| self.tab.view.layout.items[i].clone()) {
+            match self.link_target(&src).and_then(|url| player::playable(&url)) {
+                Ok(target) => self.launch(&target),
+                Err(e) => self.message = Some(e),
+            }
+            return;
+        }
         let page = &self.tab.view.page;
         let url = match self.tab.view.focus.map(|i| &self.tab.view.layout.items[i]) {
             Some(Item::Link(href)) => page.resolve(href),
@@ -670,8 +697,12 @@ impl App {
             self.message = Some("Tuhle adresu nejde otevřít ve výchozí aplikaci".into());
             return;
         };
+        self.launch(url.as_str().as_ref());
+    }
+
+    fn launch(&mut self, target: &OsStr) {
         let child = Command::new(OPENER)
-            .arg(url.as_str())
+            .arg(target)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -679,7 +710,7 @@ impl App {
         self.message = Some(match child {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());
-                format!("Otevírám {url}")
+                format!("Otevírám ve výchozí aplikaci: {}", clean(&target.to_string_lossy()))
             }
             Err(e) => format!("{OPENER} se nepodařilo spustit: {e}"),
         });
@@ -803,6 +834,7 @@ impl App {
         let Some(focus) = self.tab.view.focus else { return };
         let field = match self.tab.view.layout.items[focus].clone() {
             Item::Link(href) => return self.follow(&href),
+            Item::Media { src, video } => return self.play(&src, video),
             Item::Field(i) => i,
         };
         let f = &mut self.tab.view.page.fields[field];
@@ -1394,6 +1426,7 @@ impl App {
                     let url = self.tab.view.page.resolve(href).map_or_else(|| clean(href), |u| u.to_string());
                     (url, Style::new().fg(Color::Blue))
                 }
+                Some(Item::Media { .. }) => ("Enter přehraje, o otevře ve výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
                 Some(Item::Field(_)) => ("Enter upraví nebo stiskne, s odešle formulář".into(), dim),
                 None => (": adresa   f odkazy   / hledat   h zpět   ? nápověda   q konec".into(), dim),
             }
@@ -1589,6 +1622,16 @@ mod tests {
         assert_eq!(matches("Kůň a KŮŇ", "kůň"), [(0, 3), (6, 3)]);
         assert_eq!(matches("日本 a", "A"), [(5, 1)]);
         assert!(matches("abc", "").is_empty());
+    }
+
+    #[test]
+    fn style_page_offers_existing_samples() {
+        // Ukázková stránka odkazuje jen na ukázky, které opravdu existují.
+        let page = internal_page(about("style").url, &Bookmarks { path: None, list: Vec::new() }).unwrap();
+        let items = render(&page, 80, None, true, None).items;
+        let samples: Vec<_> = items.iter().filter_map(|i| if let Item::Media { src, .. } = i { Some(src) } else { None }).collect();
+        assert_eq!(samples.len(), 2);
+        assert!(samples.iter().all(|s| player::sample(s.strip_prefix("about:").unwrap()).is_some()));
     }
 
     #[test]

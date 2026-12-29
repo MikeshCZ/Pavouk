@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use image::{DynamicImage, ImageReader, Limits, imageops::FilterType};
 use ratatui::layout::Size;
 use ratatui_image::Resize;
-use ratatui_image::picker::Picker;
+use ratatui_image::picker::{Picker, ProtocolType};
 use ratatui_image::sliced::SlicedProtocol;
 use url::Url;
 
@@ -171,6 +171,10 @@ impl Store {
             version: 0,
             enabled: true,
         }
+    }
+
+    pub fn protocol_type(&self) -> ProtocolType {
+        self.picker.protocol_type()
     }
 
     pub fn font(&self) -> (u32, u32) {
