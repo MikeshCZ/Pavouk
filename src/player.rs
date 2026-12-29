@@ -33,7 +33,7 @@ pub struct Playback {
     pub temporary: bool,
 }
 
-/// Co předat přehrávači, aby přehrál zvuk nebo video.
+/// Co předat jinému programu, aby otevřel zvuk, video nebo PDF.
 pub fn playable(url: &Url) -> Result<OsString, String> {
     let path = match url.scheme() {
         "about" => {
@@ -89,7 +89,11 @@ fn file_name(url: &Url) -> String {
     let last = percent_encoding::percent_decode_str(last).decode_utf8_lossy();
     let safe = |c: char| if c.is_alphanumeric() || "-_. ".contains(c) { c } else { '_' };
     let name: String = last.trim_start_matches('.').chars().map(safe).take(60).collect();
-    let stem = name.strip_suffix(".pdf").unwrap_or(&name);
+    let stem = match name.to_ascii_lowercase().strip_suffix(".pdf") {
+        // Převod na malá písmena ASCII nemění délku.
+        Some(stem) => &name[..stem.len()],
+        None => &name,
+    };
     format!("{}.pdf", if stem.is_empty() { "dokument" } else { stem })
 }
 
@@ -99,7 +103,7 @@ fn program(kind: Media) -> &'static str {
 }
 
 pub fn available(kind: Media, protocol: ProtocolType) -> bool {
-    // Stránka PDF složená ze znaků se nedá číst, na rozdíl od videa to nemá smysl.
+    // Video složené ze znaků se dá sledovat, stránka textu by byla nečitelná.
     if kind == Media::Document && protocol == ProtocolType::Halfblocks {
         return false;
     }
@@ -198,6 +202,7 @@ mod tests {
         assert_eq!(name("https://a.cz/x/V%C3%BDkaz%202026.pdf?a=1"), "Výkaz 2026.pdf");
         assert_eq!(name("https://arxiv.org/pdf/1706.03762"), "1706.03762.pdf");
         assert_eq!(name("https://a.cz/..%2F..%2Fetc.pdf"), "_.._etc.pdf");
+        assert_eq!(name("https://a.cz/A.PDF"), "A.pdf");
         assert_eq!(name("https://a.cz/"), "dokument.pdf");
     }
 

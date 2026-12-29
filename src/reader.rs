@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use ego_tree::{NodeId, NodeRef};
 use scraper::Node;
 
-use crate::page::{Page, attr, clean, tag, text_of};
+use crate::page::{Page, attr, clean, is_hidden, tag, text_of};
 
 /// Kratší text za článek nepovažujeme.
 const MIN_ARTICLE: usize = 250;
@@ -59,7 +59,19 @@ type NodeStats = HashMap<NodeId, Stats>;
 
 pub fn extract(page: &Page) -> Option<Article> {
     let body = page.html.tree.root().descendants().find(|n| tag(*n) == "body")?;
-    let nodes: Vec<NodeRef<Node>> = body.descendants().collect();
+    let mut nodes: Vec<NodeRef<Node>> = Vec::new();
+    // Skryté bloky se nevypisují, takže nesmí soutěžit o to, co je článek. Prvky jsou v pořadí dokumentu.
+    let mut concealed = HashSet::new();
+    for node in body.descendants() {
+        if is_hidden(node) || node.parent().is_some_and(|p| concealed.contains(&p.id())) {
+            concealed.insert(node.id());
+        } else {
+            nodes.push(node);
+        }
+    }
+    if nodes.is_empty() {
+        return None;
+    }
 
     let all = measure(&nodes, &HashSet::new());
     let mut skip = clutter(&nodes, &all, all[&body.id()].prose);
@@ -76,7 +88,7 @@ pub fn extract(page: &Page) -> Option<Article> {
         let total = stats[&body.id()].prose;
         let root = path().find(|n| stats[&n.id()].prose * 10 >= total * 7).unwrap_or(best);
         let inside: HashSet<NodeId> = path().map(|n| n.id()).collect();
-        for child in root.children().filter(|c| !inside.contains(&c.id())) {
+        for child in root.children().filter(|c| !inside.contains(&c.id()) && stats.contains_key(&c.id())) {
             let s = stats[&child.id()];
             let wrapper = matches!(tag(child), "div" | "section" | "header" | "span" | "a");
             if wrapper && s.prose == 0 && !s.has_h1 && !child.descendants().any(|n| rich(tag(n))) {
@@ -89,7 +101,8 @@ pub fn extract(page: &Page) -> Option<Article> {
         return None;
     }
 
-    let hidden = |n: NodeRef<Node>| skip.contains(&n.id()) || n.ancestors().any(|a| skip.contains(&a.id()));
+    let gone = |id: NodeId| skip.contains(&id) || concealed.contains(&id);
+    let hidden = |n: NodeRef<Node>| gone(n.id()) || n.ancestors().any(|a| gone(a.id()));
     let title: Vec<String> = title_parts(&page.title).iter().map(|p| p.to_lowercase()).collect();
     let is_heading = |n: NodeRef<Node>| {
         let text = text_of(n).to_lowercase();
@@ -364,6 +377,15 @@ mod tests {
     fn reads_old_markup() {
         let html = format!("<table><tr><td><a href=/>Menu</a><td><font>{}</font></table>", format!("{TEXT}<br><br>").repeat(5));
         assert_eq!(read(&html).unwrap().matches(TEXT).count(), 5);
+    }
+
+    #[test]
+    fn ignores_hidden_blocks() {
+        let hidden = format!("<p>SKRYTÉ {TEXT}</p>").repeat(9);
+        let html = format!("<title>A</title><div hidden><h1>SKRYTÉ</h1>{hidden}</div><div style='display: none'>{hidden}</div>
+            <div class=text>{}</div>", format!("<p>{TEXT}</p>").repeat(4));
+        assert_eq!(read(&html).unwrap(), format!("A\n\n{}", [TEXT; 4].join("\n\n")));
+        assert!(read(&format!("<body hidden>{hidden}")).is_none());
     }
 
     #[test]

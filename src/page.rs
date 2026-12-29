@@ -50,6 +50,15 @@ pub fn tag<'a>(node: NodeRef<'a, Node>) -> &'a str {
     node.value().as_element().map_or("", |e| e.name())
 }
 
+/// Prvek skrytý přímo v HTML. Stejně označuje skryté prvky i načtení přes Firefox.
+pub fn is_hidden(node: NodeRef<Node>) -> bool {
+    let by_style = |s: &str| {
+        let s = s.to_ascii_lowercase().replace(' ', "");
+        s.contains("display:none") || s.contains("visibility:hidden")
+    };
+    attr(node, "hidden").is_some() || attr(node, "style").is_some_and(by_style)
+}
+
 pub fn text_of(node: NodeRef<Node>) -> String {
     let raw: String = node.descendants().filter_map(|n| n.value().as_text().map(|t| &**t)).collect();
     raw.split_whitespace().collect::<Vec<_>>().join(" ")

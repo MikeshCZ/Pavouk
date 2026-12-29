@@ -216,6 +216,15 @@ impl Store {
         self.version += 1;
     }
 
+    /// Zahodí podoby odeslané do terminálu. Jiný program je z něj mohl smazat, takže se musí poslat znovu.
+    pub fn forget_sent(&mut self) {
+        for entry in self.entries.values_mut() {
+            if let Entry::Ready(p) = entry {
+                p.encoded.clear();
+            }
+        }
+    }
+
     pub fn request(&mut self, urls: &[Url], from: &Url) {
         for url in urls {
             if self.requested >= MAX_PER_PAGE {

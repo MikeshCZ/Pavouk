@@ -52,15 +52,15 @@ const OPENER: &str = if cfg!(target_os = "macos") { "open" } else { "xdg-open" }
 const HELP: &str = "<title>Nápověda</title><h1>Nápověda</h1>
 <table><tr><th>Klávesa<th>Akce
 <tr><td>?, F1<td>tato nápověda
-<tr><td>: nebo Ctrl+L<td>zadat adresu nebo hledaný výraz
+<tr><td>: nebo Ctrl+L<td>zadat adresu nebo výraz, který se vyhledá přes DuckDuckGo
 <tr><td>e<td>upravit současnou adresu
 <tr><td>j k, šipky, kolečko<td>posun po řádcích
 <tr><td>mezerník, PgDn, PgUp, d u<td>posun po stránkách a půlstránkách
 <tr><td>g G, Home, End<td>začátek a konec stránky
 <tr><td>m<td>přeskočit na hlavní obsah
-<tr><td>R<td>režim čtení: jen článek bez okolí stránky
+<tr><td>R<td>režim čtení: jen článek bez okolí stránky, platí i pro další stránky
 <tr><td>Tab, Shift+Tab<td>další a předchozí odkaz nebo pole
-<tr><td>Enter<td>otevřít odkaz, upravit pole, stisknout tlačítko
+<tr><td>Enter, kliknutí<td>otevřít odkaz, upravit pole, stisknout tlačítko, přehrát zvuk nebo video
 <tr><td>f<td>očíslovat odkazy na obrazovce a vybrat číslem
 <tr><td>t, Ctrl+T<td>nový panel
 <tr><td>F, T, prostřední tlačítko<td>otevřít odkaz v novém panelu na pozadí (F číslem, T vybraný)
@@ -75,7 +75,7 @@ const HELP: &str = "<title>Nápověda</title><h1>Nápověda</h1>
 <tr><td>/ n N<td>hledat na stránce, další a předchozí výskyt
 <tr><td>b B<td>přidat či odebrat záložku, seznam záložek
 <tr><td>H<td>domovská stránka
-<tr><td>o<td>otevřít odkaz (nebo stránku) ve výchozí aplikaci
+<tr><td>o<td>otevřít odkaz, zvuk, video, PDF nebo celou stránku ve výchozí aplikaci
 <tr><td>C C<td>smazat všechny uložené cookies (druhý stisk potvrzuje)
 <tr><td>w<td>přepnout šířku textu
 <tr><td>Esc<td>zrušit načítání nebo výběr
@@ -335,19 +335,23 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
                 terminal.clear()?;
             }
             terminal.draw(|f| app.draw(f))?;
-            let wait = if app.tabs().any(|t| t.loading.is_some()) || app.images.busy() { 80 } else { 1000 };
+            let wait = if app.playback.is_some() {
+                0
+            } else if app.tabs().any(|t| t.loading.is_some()) || app.images.busy() { 80 } else { 1000 };
             if event::poll(Duration::from_millis(wait))? {
                 app.event(event::read()?);
                 while !app.quit && app.playback.is_none() && event::poll(Duration::ZERO)? {
                     app.event(event::read()?);
                 }
             }
-            if let Some(playback) = app.playback.take() {
-                app.message = player::play(&playback).err();
-                app.redraw = true;
-            }
             while let Ok((id, result)) = app.rx.try_recv() {
                 app.loaded(id, result);
+            }
+            // Až po doručení odpovědí, ať stažený dokument nečeká na další událost.
+            if let Some(playback) = app.playback.take() {
+                app.message = player::play(&playback).err();
+                app.images.forget_sent();
+                app.redraw = true;
             }
             app.images.collect();
             app.fit();
@@ -530,6 +534,10 @@ impl App {
 
     fn open_tab(&mut self, request: Request, background: bool) {
         self.message = None;
+        // Ukázkové PDF není stránka, panel by zůstal prázdný.
+        if request.url.scheme() == "about" && request.url.path().ends_with(".pdf") {
+            return self.view_document(&request.url, &[]);
+        }
         let internal = internal_page(request.url.clone(), &self.bookmarks);
         let external = internal.is_none();
         let blank = || internal_page(about("blank").url, &self.bookmarks).expect("prázdná stránka existuje");

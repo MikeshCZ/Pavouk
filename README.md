@@ -11,8 +11,7 @@ Textový prohlížeč webu do terminálu. Je napsaný v Rustu nad knihovnou [Rat
 - panely, historie, záložky a hledání na stránce
 - formuláře a trvalé cookies
 - obrázky PNG, JPEG, GIF a WebP přes sixel, kitty nebo iTerm2 protokol, jinde složené ze znaků
-- zvuk a video se po kliknutí přehrají přímo v terminálu přes [mpv](https://mpv.io), bez něj ve výchozí aplikaci
-- dokumenty PDF v terminálu přes [tdf](https://github.com/itsjunetime/tdf), když terminál umí zobrazit obrázky, jinak ve výchozí aplikaci
+- zvuk, video a dokumenty PDF přímo v terminálu přes volitelné programy, jinak ve výchozí aplikaci
 - režim čtení, který z článku nechá jen text bez okolí stránky
 - načtení stránky i s JavaScriptem přes headless Firefox
 - výpis stránky do prostého textu (`--dump`)
@@ -27,7 +26,12 @@ Textový prohlížeč webu do terminálu. Je napsaný v Rustu nad knihovnou [Rat
 
 ## Instalace
 
-Potřebuješ aktuální stabilní [Rust](https://www.rust-lang.org/tools/install), na Linuxu navíc vývojové soubory OpenSSL a `pkg-config`. Firefox je volitelný, používá ho jen klávesa `J`, a stejně tak `mpv` pro zvuk a video a `tdf` pro PDF.
+Potřebuješ aktuální stabilní [Rust](https://www.rust-lang.org/tools/install), na Linuxu navíc překladač C, vývojové soubory OpenSSL a `pkg-config`:
+
+```sh
+sudo pacman -S --needed base-devel openssl               # Arch Linux a odvozené distribuce
+sudo apt install build-essential libssl-dev pkg-config   # Debian a Ubuntu
+```
 
 V adresáři projektu spusť:
 
@@ -35,13 +39,35 @@ V adresáři projektu spusť:
 cargo install --path . --locked
 ```
 
+### Volitelné programy
+
+Pavouk funguje i bez nich. Stačí je nainstalovat, najde si je sám.
+
+| Program | K čemu slouží | Když chybí |
+| --- | --- | --- |
+| [mpv](https://mpv.io) | zvuk a video v terminálu | otevře je výchozí aplikace |
+| [tdf](https://github.com/itsjunetime/tdf) | dokumenty PDF v terminálu | otevře je výchozí aplikace |
+| [Firefox](https://www.mozilla.org/firefox/) | stránky, které potřebují JavaScript (klávesa `J`) | klávesa `J` nefunguje |
+
+```sh
+brew install mpv tdf             # macOS s Homebrew
+sudo pacman -S mpv tdf firefox   # Arch Linux a odvozené distribuce
+sudo apt install mpv             # Debian a Ubuntu
+```
+
+Kde `tdf` v balíčcích není, postupuj podle [jeho README](https://github.com/itsjunetime/tdf#installation).
+
+### Terminál
+
+Skutečné obrázky, ostré video a PDF v `tdf` vyžadují terminál s grafickým protokolem, například Kitty, Ghostty, WezTerm nebo iTerm2. Jinde se obrázky a video skládají ze znaků a PDF otevře výchozí aplikace. Ostré video umí `mpv` přes protokol kitty, přes sixel jen v sestavení, které ho podporuje.
+
 ## Použití
 
 ```sh
 pavouk                                   # domovská stránka
 pavouk cs.wikipedia.org                  # adresa, soubor nebo hledaný výraz
 pavouk --reader cs.wikipedia.org         # spustit v režimu čtení
-pavouk --dump --width 80 example.com     # výpis do textu, jde spojit s --reader
+pavouk --dump --width 80 michalsara.cz   # výpis do textu, jde spojit s --reader
 pavouk --style                           # ukázka všech stylů a prvků, které umí zobrazit
 ```
 
@@ -58,24 +84,24 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`.
 | `d` / `u` | posun po půlstránkách |
 | `g` / `G`, `Home` / `End` | začátek / konec stránky |
 | `m` | přeskočit na hlavní obsah |
-| `R` | režim čtení: jen článek bez okolí stránky |
+| `R` | režim čtení: jen článek bez okolí stránky, zůstává zapnutý i pro další stránky |
 | `/`, pak `n` / `N` | hledat na stránce, další / předchozí výskyt |
 
 **Adresy, odkazy a formuláře**
 
 | Klávesa | Akce |
 | --- | --- |
-| `:`, `Ctrl+L` | zadat adresu nebo hledaný výraz |
+| `:`, `Ctrl+L` | zadat adresu nebo výraz, který se vyhledá přes DuckDuckGo |
 | `e` | upravit současnou adresu |
 | `Tab` / `Shift+Tab` | další / předchozí odkaz nebo pole |
-| `Enter` | otevřít odkaz, upravit pole, stisknout tlačítko |
+| `Enter`, kliknutí | otevřít odkaz, upravit pole, stisknout tlačítko, přehrát zvuk nebo video |
 | `f` | očíslovat odkazy na obrazovce a vybrat číslem |
 | `s` | odeslat formulář s vybraným polem |
 | `h` / `l`, `←` / `→`, `Backspace` (zpět) | zpět / vpřed |
 | `H` | domovská stránka |
 | `r` | načíst znovu (výsledek formuláře až druhým stiskem) |
 | `J` | načíst stránku přes Firefox i s JavaScriptem |
-| `o` | otevřít odkaz (nebo stránku) ve výchozí aplikaci |
+| `o` | otevřít odkaz, zvuk, video, PDF nebo celou stránku ve výchozí aplikaci |
 | `Esc` | zrušit načítání nebo výběr |
 
 **Panely**
@@ -102,17 +128,27 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`.
 
 Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Option a v Terminálu s Fn.
 
+### Zvuk, video a PDF
+
+Po dobu přehrávání nebo čtení PDF převezme terminál `mpv` nebo `tdf` a platí jejich vlastní klávesy. Zpátky na stránku se vrátíš klávesou `q`.
+
+PDF z webu Pavouk nejdřív stáhne, nejvýš 200 MB, a použije při tom svoje cookies. Otevřou se tak i dokumenty za přihlášením. Po zavření se stažený soubor smaže.
+
 ### Uložená data
 
 | | Linux | macOS |
 | --- | --- | --- |
 | Záložky a cookies | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` |
-| Dočasný profil Firefoxu | `~/.cache/pavouk` | `~/Library/Caches/pavouk` |
+| Dočasný profil Firefoxu, stažená PDF a ukázky | `~/.cache/pavouk` | `~/Library/Caches/pavouk` |
 
 ## Omezení
 
 - Se stránkou načtenou přes `J` už nejde živě pracovat, je to jen snímek po proběhnutí skriptů.
+- Firefox spuštěný přes `J` nezná cookies z Pavouka, takže přihlášení se do něj nepřenese.
 - Chybí podpora CSS, SVG a nahrávání souborů.
+- Přehrávače, které stránka skládá až JavaScriptem (třeba YouTube), nejdou spustit.
+- Během přehrávání nebo čtení PDF nejde procházet stránky.
+- Režim čtení článek jen odhaduje, na některých webech proto může něco chybět nebo přebývat.
 - Když je Pavouk na macOS násilně ukončen, může Firefox spuštěný přes `J` zůstat běžet na pozadí.
 
 ## Vývoj
@@ -134,6 +170,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/reader.rs` | hledání článku pro režim čtení |
 | `src/player.rs` | zvuk, video a PDF v terminálu |
 | `src/render.rs` | převod HTML na řádky textu |
+| `src/style.html` | ukázková stránka pro `--style` |
 | `src/images.rs` | stahování a příprava obrázků |
 | `src/js.rs` | načítání přes headless Firefox (WebDriver BiDi) |
 | `src/cookies.rs` | trvalé cookies |

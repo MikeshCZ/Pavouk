@@ -10,7 +10,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use url::Url;
 
 use crate::images::{Known, Sizes, too_small};
-use crate::page::{Kind, Page, attr, clean, tag};
+use crate::page::{Kind, Page, attr, clean, is_hidden, tag};
 use crate::reader::Article;
 
 /// Šířka pro měření přirozené velikosti buněk tabulky.
@@ -462,12 +462,7 @@ impl<'a> Renderer<'a> {
             return;
         }
         let name = el.name();
-        let hidden_css = el.attr("style").is_some_and(|s| {
-            let s = s.to_ascii_lowercase().replace(' ', "");
-            s.contains("display:none") || s.contains("visibility:hidden")
-        });
-        if hidden_css
-            || el.attr("hidden").is_some()
+        if is_hidden(node)
             || matches!(name, "script" | "style" | "template" | "svg" | "math" | "head" | "canvas" | "datalist" | "object")
         {
             // <meta refresh> bývá v hlavičce a bez JavaScriptu je často jediná cesta dál.
