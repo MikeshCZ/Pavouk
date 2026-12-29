@@ -159,7 +159,7 @@ impl Firefox {
             .ok_or("Neznámý domovský adresář")?
             .cache_dir()
             .to_path_buf();
-        remove_stale_profiles(&cache);
+        remove_stale(&cache, "firefox-");
         let profile = cache.join(format!("firefox-{}", std::process::id()));
         let downloads = profile.join("downloads");
         std::fs::create_dir_all(&downloads).map_err(fail)?;
@@ -309,7 +309,7 @@ impl Firefox {
             url: snapshot["url"].as_str().and_then(|u| Url::parse(u).ok()).unwrap_or_else(|| url.clone()),
             status: snapshot["status"].as_u64().unwrap_or(200) as u16,
             html: snapshot["html"].as_str().unwrap_or("").to_string(),
-            pdf: false,
+            pdf: None,
         })
     }
 
@@ -358,11 +358,11 @@ fn process_exists(pid: i32) -> bool {
     sent || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-/// Smaže profily, které zbyly po násilně ukončeném Pavoukovi.
-fn remove_stale_profiles(cache: &Path) {
+/// Smaže složky pojmenované číslem procesu, které zbyly po násilně ukončeném Pavoukovi.
+pub fn remove_stale(cache: &Path, prefix: &str) {
     for entry in std::fs::read_dir(cache).into_iter().flatten().flatten() {
         let name = entry.file_name();
-        let pid = name.to_str().and_then(|n| n.strip_prefix("firefox-")).and_then(|p| p.parse::<i32>().ok());
+        let pid = name.to_str().and_then(|n| n.strip_prefix(prefix)).and_then(|p| p.parse::<i32>().ok());
         if pid.is_some_and(|pid| !process_exists(pid)) {
             let _ = std::fs::remove_dir_all(entry.path());
         }
@@ -385,7 +385,7 @@ mod tests {
         std::fs::create_dir_all(&running).unwrap();
         std::fs::create_dir_all(&stale).unwrap();
 
-        remove_stale_profiles(&cache);
+        remove_stale(&cache, "firefox-");
         let result = (running.exists(), stale.exists());
         std::fs::remove_dir_all(&cache).unwrap();
         assert_eq!(result, (true, false));

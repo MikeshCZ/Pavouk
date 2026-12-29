@@ -343,7 +343,7 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
                 }
             }
             if let Some(playback) = app.playback.take() {
-                app.message = player::play(&playback).err().map(|e| format!("Přehrávání se nepovedlo: {e}"));
+                app.message = player::play(&playback).err();
                 app.redraw = true;
             }
             while let Ok((id, result)) = app.rx.try_recv() {
@@ -377,7 +377,7 @@ fn internal_page(url: Url, bookmarks: &Bookmarks) -> Option<Page> {
         "bookmarks" => format!("<title>Záložky</title><fieldset><legend>Záložky</legend>{}</fieldset>", bookmarks.html()),
         _ => return None,
     };
-    Some(Page::new(Request::get(url.clone()), Response { url, status: 200, html, pdf: false }))
+    Some(Page::new(Request::get(url.clone()), Response { url, status: 200, html, pdf: None }))
 }
 
 fn error_page(request: Request, error: &str) -> Page {
@@ -388,7 +388,7 @@ fn error_page(request: Request, error: &str) -> Page {
         escape(error)
     );
     let url = request.url.clone();
-    Page::new(request, Response { url, status: 0, html, pdf: false })
+    Page::new(request, Response { url, status: 0, html, pdf: None })
 }
 
 fn about(name: &str) -> Request {
@@ -442,7 +442,7 @@ impl App {
         if request.url.scheme() == "about" {
             self.tab.loading = None;
             if request.url.path().ends_with(".pdf") {
-                return self.open_document(&request.url);
+                return self.view_document(&request.url, &[]);
             }
             match internal_page(request.url, &self.bookmarks) {
                 Some(page) => self.show(page, nav),
@@ -450,11 +450,13 @@ impl App {
             }
             return;
         }
-        self.tab.loading = Some(self.start(request, nav));
+        self.tab.loading = Some(self.start(request, nav, false));
     }
 
     /// Spustí načítání na pozadí. Zahozením výsledku se zruší.
-    fn start(&mut self, request: Request, nav: Nav) -> Loading {
+    fn start(&mut self, request: Request, nav: Nav, background: bool) -> Loading {
+        // Dokument z panelu na pozadí by se neměl kde ukázat, tak se ani nestahuje.
+        let documents = !background && player::available(Media::Document, self.images.protocol_type());
         self.seq += 1;
         let (id, agent, tx, req) = (self.seq, self.agent.clone(), self.tx.clone(), request.clone());
         let cancel = Arc::new(AtomicBool::new(false));
@@ -465,7 +467,7 @@ impl App {
             self.firefox.get_or_insert_with(js::Worker::new).load(req.url, cancel.clone(), reply);
         } else {
             std::thread::spawn(move || {
-                let _ = tx.send((id, net::fetch(&agent, &req)));
+                let _ = tx.send((id, net::fetch(&agent, &req, documents)));
             });
         }
         Loading { id, request, nav, since: Instant::now(), cancel }
@@ -478,17 +480,18 @@ impl App {
         };
         self.save_cookies();
         match result {
-            Ok(res) => {
+            Ok(mut res) => {
                 let status = res.status;
-                let pdf = res.pdf && status < 400;
-                // Adresa sama nestačí, když dokument vznikl až odesláním formuláře. Pak zůstane upozornění.
-                let document = (pdf && loading.request.post.is_none()).then(|| res.url.clone());
+                let pdf = res.pdf.take().filter(|_| status < 400);
+                // Adresa bez obsahu nestačí, když dokument vznikl až odesláním formuláře. Pak zůstane upozornění.
+                let usable = pdf.filter(|data| !data.is_empty() || loading.request.post.is_none());
+                let document = usable.map(|data| (res.url.clone(), data));
                 // Současná stránka zůstane, jen prázdný panel dostane upozornění s adresou.
                 if document.is_none() || self.tab.view.page.url.as_str() == "about:blank" {
                     self.show(Page::new(loading.request.clone(), res), loading.nav);
                 }
-                if let Some(url) = document {
-                    self.open_document(&url);
+                if let Some((url, data)) = document {
+                    self.view_document(&url, &data);
                 } else if status >= 400 {
                     self.message = Some(format!("Server odpověděl chybou {status}"));
                 }
@@ -533,7 +536,7 @@ impl App {
         let page = internal.unwrap_or_else(blank);
         let mut tab = Tab::new(View::new(page, self.look(), &self.images));
         if external {
-            tab.loading = Some(self.start(request, Nav::Replace));
+            tab.loading = Some(self.start(request, Nav::Replace, background));
         }
         self.add_tab(tab, background);
     }
@@ -680,14 +683,40 @@ impl App {
         }
     }
 
-    /// Přehraje zvuk nebo video přes `mpv`. Dokumenty, a když `mpv` není, tak všechno, otevře výchozí aplikace.
+    /// Přehraje zvuk nebo video přes `mpv` a dokument ukáže v `tdf`. Když chybí, otevře výchozí aplikaci.
     fn play(&mut self, src: &str, kind: Media) {
-        match self.link_target(src).and_then(|url| player::playable(&url)) {
-            Ok(target) if kind != Media::Document && player::available() => {
-                let video = kind == Media::Video;
-                self.playback = Some(Playback { target, video, protocol: self.images.protocol_type() });
+        let url = match self.link_target(src) {
+            Ok(url) => url,
+            Err(e) => {
+                self.message = Some(e);
+                return;
+            }
+        };
+        let protocol = self.images.protocol_type();
+        let available = player::available(kind, protocol);
+        // Vložený dokument z webu se musí nejdřív stáhnout, stejně jako po kliknutí na odkaz.
+        if kind == Media::Document && available {
+            return self.navigate(Request::get(url), Nav::Push);
+        }
+        match player::playable(&url) {
+            Ok(target) if available => {
+                self.playback = Some(Playback { target, kind, protocol, temporary: false });
             }
             Ok(target) => self.launch(&target),
+            Err(e) => self.message = Some(e),
+        }
+    }
+
+    /// Ukáže PDF v terminálu, nebo ho otevře ve výchozí aplikaci. `data` má jen stažený dokument.
+    fn view_document(&mut self, url: &Url, data: &[u8]) {
+        let protocol = self.images.protocol_type();
+        let temporary = !data.is_empty();
+        let local = temporary || matches!(url.scheme(), "file" | "about");
+        if !local || !player::available(Media::Document, protocol) {
+            return self.open_document(url);
+        }
+        match if temporary { player::save(url, data) } else { player::playable(url) } {
+            Ok(target) => self.playback = Some(Playback { target, kind: Media::Document, protocol, temporary }),
             Err(e) => self.message = Some(e),
         }
     }
@@ -713,9 +742,11 @@ impl App {
             Some(Item::Link(href)) => page.resolve(href),
             _ => Some(page.url.clone()),
         };
-        // Upozornění na místní PDF v novém panelu.
-        if let Some(url) = url.as_ref().filter(|u| u.scheme() == "file" && **u == page.url && u.path().ends_with(".pdf")) {
-            return self.open_document(&url.clone());
+        // Místní PDF: buď odkaz, na který stránka smí vést, nebo upozornění v novém panelu.
+        let allowed = |u: &Url| *u == page.url || self.link_target(u.as_str()).is_ok();
+        let local = |u: &&Url| matches!(u.scheme(), "file" | "about") && u.path().ends_with(".pdf") && allowed(u);
+        if let Some(url) = url.as_ref().filter(local).cloned() {
+            return self.open_document(&url);
         }
         let Some(url) = url.filter(|u| matches!(u.scheme(), "http" | "https" | "mailto")) else {
             self.message = Some("Tuhle adresu nejde otevřít ve výchozí aplikaci".into());
@@ -1450,8 +1481,8 @@ impl App {
                     let url = self.tab.view.page.resolve(href).map_or_else(|| clean(href), |u| u.to_string());
                     (url, Style::new().fg(Color::Blue))
                 }
-                Some(Item::Media { kind: Media::Document, .. }) => ("Enter otevře ve výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
-                Some(Item::Media { .. }) => ("Enter přehraje, o otevře ve výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
+                Some(Item::Media { kind: Media::Document, .. }) => ("Enter otevře, o použije výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
+                Some(Item::Media { .. }) => ("Enter přehraje, o použije výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
                 Some(Item::Field(_)) => ("Enter upraví nebo stiskne, s odešle formulář".into(), dim),
                 None => (": adresa   f odkazy   / hledat   h zpět   ? nápověda   q konec".into(), dim),
             }

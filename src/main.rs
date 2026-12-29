@@ -75,9 +75,9 @@ fn dump_page(url: url::Url, width: usize, reader: bool) -> Result<(), String> {
     use std::io::Write;
     let req = net::Request::get(url);
     let res = if req.url.as_str() == STYLE_URL {
-        net::Response { url: req.url.clone(), status: 200, html: app::STYLE.into(), pdf: false }
+        net::Response { url: req.url.clone(), status: 200, html: app::STYLE.into(), pdf: None }
     } else {
-        net::fetch(&net::agent(), &req)?
+        net::fetch(&net::agent(), &req, false)?
     };
     let page = page::Page::new(req, res);
     let article = if reader { reader::extract(&page) } else { None };

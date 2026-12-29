@@ -8,6 +8,10 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use url::Url;
 
 const MAX_BODY: u64 = 10 * 1024 * 1024;
+const MAX_PDF: u64 = 200 * 1024 * 1024;
+const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
+/// Velké dokumenty se smí stahovat déle, dokud data přicházejí.
+const PDF_TIMEOUT: Option<Duration> = Some(Duration::from_secs(600));
 #[cfg(target_os = "macos")]
 const USER_AGENT: &str = concat!("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15) pavouk/", env!("CARGO_PKG_VERSION"));
 #[cfg(not(target_os = "macos"))]
@@ -32,8 +36,8 @@ pub struct Response {
     pub url: Url,
     pub status: u16,
     pub html: String,
-    /// Místo stránky přišel dokument PDF, `html` je jen upozornění.
-    pub pdf: bool,
+    /// Místo stránky přišel dokument PDF, `html` je jen upozornění. Prázdný obsah znamená, že se nestáhl.
+    pub pdf: Option<Vec<u8>>,
 }
 
 pub fn agent() -> ureq::Agent {
@@ -44,34 +48,48 @@ pub fn agent() -> ureq::Agent {
                 .root_certs(RootCerts::PlatformVerifier)
                 .build(),
         )
-        .timeout_global(Some(Duration::from_secs(30)))
+        .timeout_global(TIMEOUT)
         .http_status_as_error(false)
         .user_agent(USER_AGENT)
         .build()
         .into()
 }
 
-pub fn fetch(agent: &ureq::Agent, req: &Request) -> Result<Response, String> {
+/// S `documents` stáhne i obsah PDF, jinak jen oznámí, že jde o dokument.
+pub fn fetch(agent: &ureq::Agent, req: &Request, documents: bool) -> Result<Response, String> {
     match req.url.scheme() {
-        "http" | "https" => fetch_http(agent, req),
+        "http" | "https" => fetch_http(agent, req, documents),
         "file" => fetch_file(&req.url),
         other => Err(format!("Schéma „{other}:“ neumím otevřít")),
     }
 }
 
-fn fetch_http(agent: &ureq::Agent, req: &Request) -> Result<Response, String> {
+fn fetch_http(agent: &ureq::Agent, req: &Request, documents: bool) -> Result<Response, String> {
     let mut target = req.url.clone();
     target.set_fragment(None);
     let accept = "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5";
     let lang = "cs,en;q=0.7";
+    let limit = if documents { PDF_TIMEOUT } else { TIMEOUT };
     let result = match &req.post {
         None => agent
             .get(target.as_str())
+            .config()
+            .timeout_global(limit)
+            .timeout_connect(TIMEOUT)
+            .timeout_recv_response(TIMEOUT)
+            .timeout_per_read(TIMEOUT)
+            .build()
             .header("Accept", accept)
             .header("Accept-Language", lang)
             .call(),
         Some(fields) => agent
             .post(target.as_str())
+            .config()
+            .timeout_global(limit)
+            .timeout_connect(TIMEOUT)
+            .timeout_recv_response(TIMEOUT)
+            .timeout_per_read(TIMEOUT)
+            .build()
             .header("Accept", accept)
             .header("Accept-Language", lang)
             .send_form(fields.iter().map(|(k, v)| (k.as_str(), v.as_str()))),
@@ -91,10 +109,15 @@ fn fetch_http(agent: &ureq::Agent, req: &Request) -> Result<Response, String> {
         .to_string();
     let mime = mime_of(&content_type);
     if is_image(&mime) {
-        return Ok(Response { html: image_page(&url), url, status, pdf: false });
+        return Ok(Response { html: image_page(&url), url, status, pdf: None });
     }
     if !is_textual(&mime) {
-        let pdf = is_pdf(&mime, &url);
+        let pdf = is_pdf(&mime, &url).then(|| {
+            let wanted = documents && status < 400;
+            // Když se stažení nepovede, zbývá otevřít adresu ve výchozí aplikaci.
+            let body = wanted.then(|| res.body_mut().with_config().limit(MAX_PDF).read_to_vec().ok());
+            body.flatten().unwrap_or_default()
+        });
         return Ok(Response { html: binary_notice(&url, &mime), url, status, pdf });
     }
     let body = res
@@ -103,7 +126,7 @@ fn fetch_http(agent: &ureq::Agent, req: &Request) -> Result<Response, String> {
         .limit(MAX_BODY)
         .read_to_vec()
         .map_err(|e| format!("Chyba při stahování: {e}"))?;
-    Ok(Response { html: to_html(&body, &content_type, &url), url, status, pdf: false })
+    Ok(Response { html: to_html(&body, &content_type, &url), url, status, pdf: None })
 }
 
 fn fetch_file(url: &Url) -> Result<Response, String> {
@@ -115,11 +138,11 @@ fn fetch_file(url: &Url) -> Result<Response, String> {
     }
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp") {
-        return Ok(Response { url: url.clone(), status: 200, html: image_page(url), pdf: false });
+        return Ok(Response { url: url.clone(), status: 200, html: image_page(url), pdf: None });
     }
     if extension == "pdf" {
         let html = binary_notice(url, "application/pdf");
-        return Ok(Response { url: url.clone(), status: 200, html, pdf: true });
+        return Ok(Response { url: url.clone(), status: 200, html, pdf: Some(Vec::new()) });
     }
     if meta.len() > MAX_BODY {
         return Err("Soubor je příliš velký (limit 10 MB)".into());
@@ -127,7 +150,7 @@ fn fetch_file(url: &Url) -> Result<Response, String> {
     let body = std::fs::read(&path).map_err(err)?;
     let is_html = matches!(extension.as_str(), "html" | "htm" | "xhtml");
     let content_type = if is_html { "text/html" } else { "text/plain" };
-    Ok(Response { url: url.clone(), status: 200, html: to_html(&body, content_type, url), pdf: false })
+    Ok(Response { url: url.clone(), status: 200, html: to_html(&body, content_type, url), pdf: None })
 }
 
 fn is_image(mime: &str) -> bool {

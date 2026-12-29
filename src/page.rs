@@ -248,7 +248,7 @@ pub mod tests {
 
     pub fn page(html: &str) -> Page {
         let url = Url::parse("https://example.com/dir/p?old=1").unwrap();
-        Page::new(Request::get(url.clone()), Response { url, status: 200, html: html.into(), pdf: false })
+        Page::new(Request::get(url.clone()), Response { url, status: 200, html: html.into(), pdf: None })
     }
 
     #[test]
