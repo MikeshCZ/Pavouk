@@ -11,6 +11,7 @@ Textový prohlížeč webu do terminálu. Je napsaný v Rustu nad knihovnou [Rat
 - panely, historie, záložky a hledání na stránce
 - formuláře a trvalé cookies
 - obrázky PNG, JPEG, GIF a WebP přes sixel, kitty nebo iTerm2 protokol, jinde složené ze znaků
+- režim čtení, který z článku nechá jen text bez okolí stránky
 - načtení stránky i s JavaScriptem přes headless Firefox
 - výpis stránky do prostého textu (`--dump`)
 
@@ -37,7 +38,8 @@ cargo install --path . --locked
 ```sh
 pavouk                                   # domovská stránka
 pavouk cs.wikipedia.org                  # adresa, soubor nebo hledaný výraz
-pavouk --dump --width 80 example.com     # výpis do textu
+pavouk --reader cs.wikipedia.org         # spustit v režimu čtení
+pavouk --dump --width 80 example.com     # výpis do textu, jde spojit s --reader
 ```
 
 ### Ovládání
@@ -53,6 +55,7 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`.
 | `d` / `u` | posun po půlstránkách |
 | `g` / `G`, `Home` / `End` | začátek / konec stránky |
 | `m` | přeskočit na hlavní obsah |
+| `R` | režim čtení: jen článek bez okolí stránky |
 | `/`, pak `n` / `N` | hledat na stránce, další / předchozí výskyt |
 
 **Adresy, odkazy a formuláře**
@@ -67,7 +70,7 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`.
 | `s` | odeslat formulář s vybraným polem |
 | `h` / `l`, `←` / `→`, `Backspace` (zpět) | zpět / vpřed |
 | `H` | domovská stránka |
-| `r` | načíst znovu |
+| `r` | načíst znovu (výsledek formuláře až druhým stiskem) |
 | `J` | načíst stránku přes Firefox i s JavaScriptem |
 | `o` | otevřít odkaz (nebo stránku) ve výchozí aplikaci |
 | `Esc` | zrušit načítání nebo výběr |
@@ -125,6 +128,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/app.rs` | rozhraní, panely, historie, záložky |
 | `src/net.rs` | stahování, kódování češtiny, adresní řádek |
 | `src/page.rs` | DOM, formuláře a jejich odeslání |
+| `src/reader.rs` | hledání článku pro režim čtení |
 | `src/render.rs` | převod HTML na řádky textu |
 | `src/images.rs` | stahování a příprava obrázků |
 | `src/js.rs` | načítání přes headless Firefox (WebDriver BiDi) |

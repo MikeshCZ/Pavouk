@@ -28,9 +28,12 @@ use crate::images::{self, Sizes, Store};
 use crate::js;
 use crate::net::{self, Request, Response, escape};
 use crate::page::{Kind, Page, clean};
+use crate::reader::{self, Article};
 use crate::render::{Item, Layout, Line, line_text, render};
 
 const TEXT_WIDTH: u16 = 100;
+/// V režimu čtení jsou řádky kratší, lépe se sledují očima.
+const READER_WIDTH: usize = 76;
 /// Od téhle výšky terminálu má lišta panelů vlastní rámeček.
 const FRAMED_TABS: u16 = 16;
 /// Dočasná barva rámečků, kterou `tint` po nakreslení nahradí přechodem.
@@ -53,6 +56,7 @@ const HELP: &str = "<title>Nápověda</title><h1>Nápověda</h1>
 <tr><td>mezerník, PgDn, PgUp, d u<td>posun po stránkách a půlstránkách
 <tr><td>g G, Home, End<td>začátek a konec stránky
 <tr><td>m<td>přeskočit na hlavní obsah
+<tr><td>R<td>režim čtení: jen článek bez okolí stránky
 <tr><td>Tab, Shift+Tab<td>další a předchozí odkaz nebo pole
 <tr><td>Enter<td>otevřít odkaz, upravit pole, stisknout tlačítko
 <tr><td>f<td>očíslovat odkazy na obrazovce a vybrat číslem
@@ -76,9 +80,20 @@ const HELP: &str = "<title>Nápověda</title><h1>Nápověda</h1>
 <tr><td>q, Ctrl+C<td>konec
 </table><p>Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Option a v Terminálu s Fn.</p>";
 
+/// Jak se mají stránky zobrazovat.
+#[derive(Clone, Copy, PartialEq)]
+struct Look {
+    width: usize,
+    reader_width: usize,
+    reader: bool,
+}
+
 struct View {
     page: Page,
     layout: Layout,
+    look: Look,
+    /// Článek nalezený v režimu čtení. Bez něj se zobrazuje celá stránka.
+    article: Option<Article>,
     width: usize,
     /// Verze úložiště obrázků, se kterou rozvržení vzniklo.
     images: u64,
@@ -87,14 +102,29 @@ struct View {
 }
 
 impl View {
-    fn new(page: Page, width: usize, images: &Store) -> Self {
-        let layout = lay_out(&page, width, images);
-        Self { page, layout, width, images: images.version, scroll: 0, focus: None }
+    fn new(page: Page, look: Look, images: &Store) -> Self {
+        let article = find_article(&page, look);
+        let width = if article.is_some() { look.reader_width } else { look.width };
+        let layout = lay_out(&page, width, images, article.as_ref());
+        Self { page, layout, look, article, width, images: images.version, scroll: 0, focus: None }
     }
 
-    fn relayout(&mut self, width: usize, images: &Store) {
-        let old = std::mem::replace(&mut self.layout, lay_out(&self.page, width, images));
+    fn relayout(&mut self, look: Look, images: &Store) {
+        let before = self.article.is_some();
+        if look.reader != self.look.reader {
+            self.article = find_article(&self.page, look);
+        }
+        self.look = look;
+        let width = if self.article.is_some() { look.reader_width } else { look.width };
+        let old = std::mem::replace(&mut self.layout, lay_out(&self.page, width, images, self.article.as_ref()));
         self.images = images.version;
+        if before != self.article.is_some() {
+            // Prvky se přečíslovaly, místo ke čtení se proto hledá podle textu.
+            self.focus = None;
+            self.scroll = same_place(&old, self.scroll, &self.layout);
+            self.width = width;
+            return;
+        }
         if width != self.width {
             self.scroll = self.scroll * self.layout.lines.len() / old.lines.len().max(1);
             self.width = width;
@@ -124,10 +154,35 @@ impl View {
     }
 }
 
-fn lay_out(page: &Page, width: usize, images: &Store) -> Layout {
+fn find_article(page: &Page, look: Look) -> Option<Article> {
+    if look.reader && page.url.scheme() != "about" { reader::extract(page) } else { None }
+}
+
+/// Řádek nového rozvržení se stejným textem, jaký byl ve starém na řádku `scroll`.
+fn same_place(old: &Layout, scroll: usize, new: &Layout) -> usize {
+    let words = |layout: &Layout, from: usize| -> Vec<(usize, String)> {
+        let lines = layout.lines.iter().enumerate().skip(from);
+        let split = |(y, line)| {
+            let words: Vec<_> = line_text(line).split_whitespace().map(|w| (y, w.to_string())).collect();
+            words
+        };
+        // Čáry rámečků a odrážky se mohou lišit.
+        lines.flat_map(split).filter(|(_, w)| w.chars().any(char::is_alphanumeric)).collect()
+    };
+    if scroll == 0 {
+        return 0;
+    }
+    let (wanted, all) = (words(old, scroll), words(new, 0));
+    // Začátek obrazovky mohl být v okolí článku, tak se zkouší i text pod ním.
+    let samples = wanted.windows(6).take(400);
+    let same = |a: &[(usize, String)], b: &[(usize, String)]| a.iter().zip(b).all(|(a, b)| a.1 == b.1);
+    samples.filter_map(|s| all.windows(6).find(|w| same(s, w))).map(|w| w[0].0).next().unwrap_or(0)
+}
+
+fn lay_out(page: &Page, width: usize, images: &Store, article: Option<&Article>) -> Layout {
     let lookup = |url: &Url| images.known(url);
     let sizes = Sizes { font: images.font(), lookup: &lookup };
-    render(page, width, images.enabled.then_some(&sizes), true)
+    render(page, width, images.enabled.then_some(&sizes), true, article)
 }
 
 /// Co se má stát se současnou stránkou, až dorazí nová.
@@ -163,10 +218,10 @@ impl Tab {
         Self { view, back: Vec::new(), forward: Vec::new(), loading: None }
     }
 
-    fn show(&mut self, page: Page, nav: Nav, width: usize, images: &Store) {
+    fn show(&mut self, page: Page, nav: Nav, look: Look, images: &Store) {
         let same = nav == Nav::Replace && page.url == self.view.page.url;
         let scroll = self.view.scroll;
-        let old = std::mem::replace(&mut self.view, View::new(page, width, images));
+        let old = std::mem::replace(&mut self.view, View::new(page, look, images));
         if nav == Nav::Push {
             self.back.push(old);
             if self.back.len() > MAX_HISTORY {
@@ -217,6 +272,8 @@ struct App {
     cookies: Cookies,
     /// Smazání cookies čeká na potvrzení druhým stiskem.
     clearing: bool,
+    /// Opakované odeslání formuláře čeká na potvrzení druhým stiskem.
+    resending: bool,
     /// Panel na obrazovce. V `tabs` je na jeho místě `None`.
     tab: Tab,
     tabs: Vec<Option<Tab>>,
@@ -232,6 +289,7 @@ struct App {
     search: String,
     bookmarks: Bookmarks,
     wide: bool,
+    reader: bool,
     /// Oblast s textem stránky při posledním kreslení.
     area: Rect,
     /// Řádek s panely při posledním kreslení, prázdný při jediném panelu.
@@ -243,7 +301,7 @@ struct App {
     quit: bool,
 }
 
-pub fn run(url: Option<Url>) -> io::Result<()> {
+pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
     let mut terminal = ratatui::init();
     // Dotaz na grafiku musí proběhnout dřív, než začneme číst klávesy.
     let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
@@ -261,6 +319,7 @@ pub fn run(url: Option<Url>) -> io::Result<()> {
     let result = (|| {
         let size = terminal.size()?;
         let mut app = App::new(Rect::new(1, 1, size.width.saturating_sub(2), size.height.saturating_sub(2)), picker);
+        app.reader = reader;
         if let Some(url) = url {
             app.navigate(Request::get(url), Nav::Replace);
         }
@@ -335,13 +394,14 @@ impl App {
         let (cookies, message) = Cookies::load(path, &agent);
         let mut app = Self {
             agent,
-            tab: Tab::new(View::new(page, 80, &images)),
+            tab: Tab::new(View::new(page, Look { width: 80, reader_width: 80, reader: false }, &images)),
             tabs: vec![None],
             current: 0,
             closed: Vec::new(),
             images,
             cookies,
             clearing: false,
+            resending: false,
             mode: Mode::Normal,
             message,
             firefox: None,
@@ -351,6 +411,7 @@ impl App {
             search: String::new(),
             bookmarks,
             wide: false,
+            reader: false,
             area,
             tab_row: Rect::ZERO,
             truecolor: std::env::var("COLORTERM").is_ok_and(|v| matches!(v.as_str(), "truecolor" | "24bit")),
@@ -416,14 +477,14 @@ impl App {
     }
 
     fn loaded_in_background(&mut self, id: u64, result: Result<Response, String>) {
-        let width = self.text_width();
+        let look = self.look();
         let waiting = |t: &&mut Tab| t.loading.as_ref().is_some_and(|l| l.id == id);
         let Some(tab) = self.tabs.iter_mut().flatten().find(waiting) else { return };
         let Some(loading) = tab.loading.take() else { return };
         let request = loading.request.clone();
         match result {
-            Ok(res) => tab.show(Page::new(request, res), loading.nav, width, &self.images),
-            Err(e) => tab.show(error_page(request, &e), loading.nav, width, &self.images),
+            Ok(res) => tab.show(Page::new(request, res), loading.nav, look, &self.images),
+            Err(e) => tab.show(error_page(request, &e), loading.nav, look, &self.images),
         }
         self.save_cookies();
     }
@@ -446,7 +507,7 @@ impl App {
         let external = internal.is_none();
         let blank = || internal_page(about("blank").url, &self.bookmarks).expect("prázdná stránka existuje");
         let page = internal.unwrap_or_else(blank);
-        let mut tab = Tab::new(View::new(page, self.text_width(), &self.images));
+        let mut tab = Tab::new(View::new(page, self.look(), &self.images));
         if external {
             tab.loading = Some(self.start(request, Nav::Replace));
         }
@@ -535,8 +596,8 @@ impl App {
         }
         self.redraw |= !self.tab.view.layout.pictures.is_empty();
         self.images.new_page();
-        let width = self.text_width();
-        self.tab.show(page, nav, width, &self.images);
+        let look = self.look();
+        self.tab.show(page, nav, look, &self.images);
         self.clamp();
     }
 
@@ -622,9 +683,21 @@ impl App {
 
     // ---- posun a zaměření ----
 
-    fn text_width(&self) -> usize {
+    fn look(&self) -> Look {
         let w = self.area.width.saturating_sub(2);
-        if self.wide { w } else { w.min(TEXT_WIDTH) }.max(10) as usize
+        let width = if self.wide { w } else { w.min(TEXT_WIDTH) }.max(10) as usize;
+        Look { width, reader_width: if self.wide { width } else { width.min(READER_WIDTH) }, reader: self.reader }
+    }
+
+    fn toggle_reader(&mut self) {
+        self.reader = !self.reader;
+        self.redraw |= !self.tab.view.layout.pictures.is_empty();
+        self.fit();
+        self.message = Some(match (self.reader, self.tab.view.article.is_some()) {
+            (true, true) => "Režim čtení zapnutý",
+            (true, false) => "Režim čtení zapnutý, na této stránce ale článek není",
+            (false, _) => "Režim čtení vypnutý",
+        }.into());
     }
 
     fn height(&self) -> usize {
@@ -632,9 +705,9 @@ impl App {
     }
 
     fn fit(&mut self) {
-        let width = self.text_width();
-        if self.tab.view.width != width || self.tab.view.images != self.images.version {
-            self.tab.view.relayout(width, &self.images);
+        let look = self.look();
+        if self.tab.view.look != look || self.tab.view.images != self.images.version {
+            self.tab.view.relayout(look, &self.images);
         }
         if self.images.enabled {
             self.images.request(&self.tab.view.layout.wanted, &self.tab.view.page.url);
@@ -743,7 +816,7 @@ impl App {
                 return self.prompt(PromptKind::Field(field), &text);
             }
         }
-        self.tab.view.relayout(self.tab.view.width, &self.images);
+        self.tab.view.relayout(self.tab.view.look, &self.images);
     }
 
     fn submit(&mut self, field: usize) {
@@ -829,7 +902,7 @@ impl App {
                     KeyCode::Enter => {
                         self.tab.view.page.fields[field].selected = *index;
                         self.mode = Mode::Normal;
-                        self.tab.view.relayout(self.tab.view.width, &self.images);
+                        self.tab.view.relayout(self.tab.view.look, &self.images);
                     }
                     KeyCode::Esc | KeyCode::Char('q') => self.mode = Mode::Normal,
                     _ => {}
@@ -841,6 +914,7 @@ impl App {
     fn key_normal(&mut self, key: KeyEvent, ctrl: bool) {
         self.message = None;
         let clearing = std::mem::take(&mut self.clearing);
+        let resending = std::mem::take(&mut self.resending);
         let page = self.height().saturating_sub(2).max(1) as isize;
         match key.code {
             KeyCode::Char('l') if ctrl => self.prompt(PromptKind::Address, ""),
@@ -913,10 +987,11 @@ impl App {
                 Some(field) => self.submit(field),
                 None => self.message = Some("Nejdřív vyber pole formuláře klávesou Tab".into()),
             },
-            KeyCode::Char('r') if self.tab.view.page.request.post.is_some() => {
-                self.message = Some("Stránka vznikla odesláním formuláře. Znovu ho odešleš klávesou R".into());
+            KeyCode::Char('r') if self.tab.view.page.request.post.is_some() && !resending => {
+                self.resending = true;
+                self.message = Some("Stránka vznikla odesláním formuláře. Odeslat ho znovu? Potvrď dalším r".into());
             }
-            KeyCode::Char('r' | 'R') => self.navigate(self.tab.view.page.request.clone(), Nav::Replace),
+            KeyCode::Char('r') => self.navigate(self.tab.view.page.request.clone(), Nav::Replace),
             KeyCode::Char('i') => {
                 self.images.enabled = !self.images.enabled;
                 self.images.version += 1;
@@ -929,6 +1004,7 @@ impl App {
             KeyCode::Char('H') => self.navigate(about("home"), Nav::Push),
             KeyCode::Char('?') | KeyCode::F(1) => self.navigate(about("help"), Nav::Push),
             KeyCode::Char('o') => self.open_external(),
+            KeyCode::Char('R') => self.toggle_reader(),
             KeyCode::Char('w') => {
                 self.wide = !self.wide;
                 self.fit();
@@ -1045,7 +1121,7 @@ impl App {
             }
             PromptKind::Field(i) => {
                 self.tab.view.page.fields[i].value = text;
-                self.tab.view.relayout(self.tab.view.width, &self.images);
+                self.tab.view.relayout(self.tab.view.look, &self.images);
                 // Jediné textové pole (typicky hledání) se Enterem rovnou odešle.
                 let f = &self.tab.view.page.fields[i];
                 if f.kind != Kind::TextArea && f.form.is_some() && self.tab.view.page.text_inputs(i) == 1 {
@@ -1238,9 +1314,10 @@ impl App {
         let page = &self.tab.view.page;
         let star = if self.bookmarks.contains(page.url.as_str()) { "★ " } else { "" };
         let js = if page.request.js { "[JS] " } else { "" };
+        let reading = if self.tab.view.article.is_some() { "[Čtení] " } else { "" };
         let title = if page.title.is_empty() { "(bez názvu)" } else { &page.title };
         let bold = Style::new().add_modifier(Modifier::BOLD);
-        let title = shorten(&format!("{js}{star}{title}"), (area.width as usize * 3 / 5).saturating_sub(4));
+        let title = shorten(&format!("{reading}{js}{star}{title}"), (area.width as usize * 3 / 5).saturating_sub(4));
         let x = draw_label(buf, area.x + 2, area.y, &title, bold, TOP);
         // Adresa končí dva sloupce před rohem a od názvu ji dělí aspoň kousek čáry.
         let room = area.right().saturating_sub(x + 5) as usize;

@@ -10,6 +10,7 @@ use url::Url;
 
 use crate::images::{Known, Sizes, too_small};
 use crate::page::{Kind, Page, attr, clean, tag};
+use crate::reader::Article;
 
 /// Šířka pro měření přirozené velikosti buněk tabulky.
 const UNBOUNDED: usize = 10_000;
@@ -67,18 +68,29 @@ fn line_width(line: &Line) -> usize {
 }
 
 /// Bez `images` se místo obrázků vypíšou popisky. S `frames` dostanou pole, tabulky a kód rámečky.
-pub fn render(page: &Page, width: usize, images: Option<&Sizes>, frames: bool) -> Layout {
+/// S `article` se vypíše jen článek.
+pub fn render(page: &Page, width: usize, images: Option<&Sizes>, frames: bool, article: Option<&Article>) -> Layout {
     let mut r = Renderer {
         fields: page.fields.iter().enumerate().map(|(i, f)| (f.node, i)).collect(),
         page,
         images,
         frames,
+        skip: article.map(|a| &a.skip),
         wanted: Vec::new(),
         out: Out::new(width.max(10)),
         items: Vec::new(),
         lists: Vec::new(),
     };
-    r.walk(page.html.tree.root(), Ctx::default());
+    if let Some(heading) = article.and_then(|a| a.heading.as_ref()) {
+        r.out.text(heading, Ctx { style: heading_style(Style::default(), "h1"), ..Ctx::default() });
+        r.out.margin();
+    }
+    if let Some(lead) = article.and_then(|a| page.html.tree.get(a.lead?)) {
+        r.walk(lead, Ctx::default());
+        r.out.margin();
+    }
+    let root = article.and_then(|a| page.html.tree.get(a.root)).unwrap_or(page.html.tree.root());
+    r.walk(root, Ctx::default());
     r.out.flush();
     let Out { lines, anchors, pictures, .. } = r.out;
     let mut wanted = r.wanted;
@@ -106,6 +118,16 @@ pub fn render(page: &Page, width: usize, images: Option<&Sizes>, frames: bool) -
         }
     }
     Layout { lines, pictures, wanted, items: r.items, positions, anchors: map, main }
+}
+
+fn heading_style(style: Style, name: &str) -> Style {
+    let bold = style.add_modifier(Modifier::BOLD);
+    match name {
+        "h1" => bold.fg(Color::Magenta).add_modifier(Modifier::UNDERLINED),
+        "h2" => bold.fg(Color::Magenta),
+        "h3" => bold.fg(Color::Yellow),
+        _ => bold,
+    }
 }
 
 /// Vnitřní název kotvy hlavního obsahu; skutečné id nemůže obsahovat řídicí znak.
@@ -363,6 +385,7 @@ struct Renderer<'a> {
     page: &'a Page,
     images: Option<&'a Sizes<'a>>,
     frames: bool,
+    skip: Option<&'a HashSet<NodeId>>,
     wanted: Vec<Url>,
     fields: HashMap<NodeId, usize>,
     out: Out,
@@ -408,6 +431,9 @@ impl<'a> Renderer<'a> {
         let Some(el) = node.value().as_element() else {
             return self.children(node, ctx);
         };
+        if self.skip.is_some_and(|s| s.contains(&node.id())) {
+            return;
+        }
         let name = el.name();
         let hidden_css = el.attr("style").is_some_and(|s| {
             let s = s.to_ascii_lowercase().replace(' ', "");
@@ -460,13 +486,7 @@ impl<'a> Renderer<'a> {
             "img" => self.image(node, ctx),
             "iframe" | "video" | "audio" | "embed" => self.media(node, ctx),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                let style = match name {
-                    "h1" => bold.fg(Color::Magenta).add_modifier(Modifier::UNDERLINED),
-                    "h2" => bold.fg(Color::Magenta),
-                    "h3" => bold.fg(Color::Yellow),
-                    _ => bold,
-                };
-                self.block(node, Ctx { style, ..ctx });
+                self.block(node, Ctx { style: heading_style(ctx.style, name), ..ctx });
             }
             "p" | "figure" | "form" => self.block(node, ctx),
             "fieldset" => self.fieldset(node, ctx),
@@ -978,11 +998,11 @@ mod tests {
     use crate::page::tests::page;
 
     fn text(html: &str, width: usize) -> Vec<String> {
-        render(&page(html), width, None, false).lines.iter().map(|l| line_text(l).trim_end().to_string()).collect()
+        render(&page(html), width, None, false, None).lines.iter().map(|l| line_text(l).trim_end().to_string()).collect()
     }
 
     fn framed(html: &str, width: usize) -> Vec<String> {
-        let l = render(&page(html), width, None, true);
+        let l = render(&page(html), width, None, true, None);
         assert!(l.lines.iter().all(|l| line_width(l) <= width));
         l.lines.iter().map(|l| line_text(l).trim_end().to_string()).collect()
     }
@@ -1000,7 +1020,7 @@ mod tests {
             ["• slovo slovo slovo", "  ╭────────╮", "  │ x      │", "  ╰────────╯"]
         );
         assert_eq!(framed("<ul><li><input name=a size=3 value=x></ul>", 30), ["  ╭─────╮", "• │ x   │", "  ╰─────╯"]);
-        let l = render(&page(html), 40, None, true);
+        let l = render(&page(html), 40, None, true, None);
         assert_eq!(l.positions, [Some((0, 6)), Some((0, 15)), Some((1, 22))]);
     }
 
@@ -1030,11 +1050,11 @@ mod tests {
     fn frames_keep_places() {
         let sizes = Sizes { font: (10, 20), lookup: &|_| Known::Ready(100, 40) };
         let html = "<p>x</p><blockquote><fieldset><p id=k><a href=/z>z</a></p><img src=/a.png></fieldset></blockquote>";
-        let l = render(&page(html), 60, Some(&sizes), true);
+        let l = render(&page(html), 60, Some(&sizes), true, None);
         assert_eq!(l.anchors["k"], 3);
         assert_eq!(l.positions[0], Some((3, 4)));
         assert_eq!((l.pictures[0].line, l.pictures[0].col), (5, 4));
-        assert_eq!(l.items, render(&page(html), 60, None, false).items);
+        assert_eq!(l.items, render(&page(html), 60, None, false, None).items);
     }
 
     #[test]
@@ -1068,7 +1088,7 @@ mod tests {
     fn table_fits_width_and_items_are_unique() {
         let long = "slovo ".repeat(40);
         let html = format!("<table><tr><td><a href=1>a</a><td>{long}<td><a href=2>{long}</a></table>");
-        let l = render(&page(&html), 60, None, false);
+        let l = render(&page(&html), 60, None, false, None);
         assert!(l.lines.iter().all(|l| line_width(l) <= 60));
         assert_eq!(l.items, [Item::Link("1".into()), Item::Link("2".into())]);
         assert!(l.positions.iter().all(Option::is_some));
@@ -1083,7 +1103,7 @@ mod tests {
 
     #[test]
     fn links_and_anchors() {
-        let l = render(&page("<p>úvod</p><h2 id=k>K</h2><p><a href=/x>dlouhý odkaz</a> <a href=/i aria-label=Ikona></a>"), 40, None, false);
+        let l = render(&page("<p>úvod</p><h2 id=k>K</h2><p><a href=/x>dlouhý odkaz</a> <a href=/i aria-label=Ikona></a>"), 40, None, false, None);
         assert_eq!(l.anchors["k"], 2);
         assert_eq!(l.positions, [Some((4, 0)), Some((4, 13))]);
         assert_eq!(line_text(&l.lines[4]), "dlouhý odkaz [Ikona]");
@@ -1096,20 +1116,20 @@ mod tests {
         let html = "<p>x</p><blockquote><a href=/z><img src=/a.png></a></blockquote>y
             <img src=/b.png alt=B><img src=/i.png width=16 alt=ikona><noscript><img src=/b.png alt=B></noscript>
             <table><tr><td>abc<td><img src=/a.png width=100></table>";
-        let l = render(&page(html), 60, Some(&sizes), false);
+        let l = render(&page(html), 60, Some(&sizes), false, None);
         let at: Vec<_> = l.pictures.iter().map(|p| (p.line, p.col, p.cols, p.rows)).collect();
         assert_eq!(at, [(2, 2, 20, 3), (8, 5, 10, 2)]);
         assert_eq!(line_text(&l.lines[6]), "y [B][ikona]");
         assert_eq!(l.wanted, [Url::parse("https://example.com/b.png").unwrap()]);
         assert_eq!(l.items[l.pictures[0].item.unwrap()], Item::Link("/z".into()));
         // Číslování prvků nezávisí na tom, jestli jsou obrázky stažené.
-        assert_eq!(l.items, render(&page(html), 60, None, false).items);
+        assert_eq!(l.items, render(&page(html), 60, None, false, None).items);
     }
 
     #[test]
     fn internal_picture_is_not_a_link() {
         let sizes = Sizes { font: (10, 20), lookup: &|_| Known::Ready(100, 40) };
-        let l = render(&page("<img src='about:logo' alt=''><h1>x</h1>"), 60, Some(&sizes), false);
+        let l = render(&page("<img src='about:logo' alt=''><h1>x</h1>"), 60, Some(&sizes), false, None);
         assert!(l.items.is_empty());
         let text: Vec<_> = l.lines.iter().map(|l| line_text(l).trim_end().to_string()).collect();
         assert_eq!(text, ["", "", "", "x"]);

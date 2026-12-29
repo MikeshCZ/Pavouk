@@ -4,6 +4,7 @@ mod images;
 mod js;
 mod net;
 mod page;
+mod reader;
 mod render;
 
 use std::process::ExitCode;
@@ -12,13 +13,16 @@ const USAGE: &str = "\
 pavouk – textový prohlížeč webu
 
 Použití:
-  pavouk [ADRESA | SOUBOR | HLEDANÝ VÝRAZ]
-  pavouk --dump [--width N] ADRESA    vypíše stránku jako text a skončí
+  pavouk [--reader] [ADRESA | SOUBOR | HLEDANÝ VÝRAZ]
+  pavouk --dump [--reader] [--width N] ADRESA    vypíše stránku jako text a skončí
+
+  --reader    režim čtení: z článku zobrazí jen text bez okolí stránky
 
 V prohlížeči zobrazí nápovědu klávesa „?“.";
 
 fn main() -> ExitCode {
     let mut dump = false;
+    let mut reader = false;
     let mut width = 80;
     let mut words = Vec::new();
     let mut args = std::env::args().skip(1);
@@ -29,6 +33,7 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             "--dump" => dump = true,
+            "--reader" => reader = true,
             "--width" => match args.next().and_then(|w| w.parse().ok()) {
                 Some(w) => width = w,
                 None => return fail("--width potřebuje číslo"),
@@ -40,12 +45,12 @@ fn main() -> ExitCode {
     let url = net::parse_input(&words.join(" "));
     if dump {
         let Some(url) = url else { return fail("Chybí adresa") };
-        return match dump_page(url, width) {
+        return match dump_page(url, width, reader) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => fail(&e),
         };
     }
-    match app::run(url) {
+    match app::run(url, reader) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(&e.to_string()),
     }
@@ -56,14 +61,18 @@ fn fail(message: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn dump_page(url: url::Url, width: usize) -> Result<(), String> {
+fn dump_page(url: url::Url, width: usize, reader: bool) -> Result<(), String> {
     use std::io::Write;
     let req = net::Request::get(url);
     let res = net::fetch(&net::agent(), &req)?;
     let page = page::Page::new(req, res);
+    let article = if reader { reader::extract(&page) } else { None };
+    if reader && article.is_none() {
+        eprintln!("Na stránce není článek, vypisuji ji celou");
+    }
     let mut out = std::io::stdout().lock();
     // Bez rámečků, aby se výpis dal dál zpracovat a kód z něj kopírovat.
-    for line in &render::render(&page, width, None, false).lines {
+    for line in &render::render(&page, width, None, false, article.as_ref()).lines {
         // Zavřená roura (třeba `| head`) není chyba.
         if writeln!(out, "{}", render::line_text(line).trim_end()).is_err() {
             break;
