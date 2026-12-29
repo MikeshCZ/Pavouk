@@ -38,11 +38,12 @@ const OPENER: &str = if cfg!(target_os = "macos") { "open" } else { "xdg-open" }
 
 const HELP: &str = "<title>Nápověda</title><h1>Nápověda</h1>
 <table><tr><th>Klávesa<th>Akce
+<tr><td>?, F1<td>tato nápověda
 <tr><td>: nebo Ctrl+L<td>zadat adresu nebo hledaný výraz
 <tr><td>e<td>upravit současnou adresu
 <tr><td>j k, šipky, kolečko<td>posun po řádcích
 <tr><td>mezerník, PgDn, PgUp, d u<td>posun po stránkách a půlstránkách
-<tr><td>g G<td>začátek a konec stránky
+<tr><td>g G, Home, End<td>začátek a konec stránky
 <tr><td>m<td>přeskočit na hlavní obsah
 <tr><td>Tab, Shift+Tab<td>další a předchozí odkaz nebo pole
 <tr><td>Enter<td>otevřít odkaz, upravit pole, stisknout tlačítko
@@ -61,11 +62,11 @@ const HELP: &str = "<title>Nápověda</title><h1>Nápověda</h1>
 <tr><td>b B<td>přidat či odebrat záložku, seznam záložek
 <tr><td>H<td>domovská stránka
 <tr><td>o<td>otevřít odkaz (nebo stránku) ve výchozí aplikaci
-<tr><td>C<td>smazat všechny uložené cookies
+<tr><td>C C<td>smazat všechny uložené cookies (druhý stisk potvrzuje)
 <tr><td>w<td>přepnout šířku textu
 <tr><td>Esc<td>zrušit načítání nebo výběr
 <tr><td>q, Ctrl+C<td>konec
-</table><p>Text z terminálu vybereš myší se Shiftem.</p>";
+</table><p>Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Option a v Terminálu s Fn.</p>";
 
 struct View {
     page: Page,

@@ -36,6 +36,13 @@
             "args": ["${input:filtrTestu}"],
             "cwd": "${workspaceFolder}",
             "terminal": "integrated"
+        },
+        {
+            "name": "Release build",
+            "type": "node-terminal",
+            "request": "launch",
+            "command": "cargo build --release --locked --bin=pavouk",
+            "cwd": "${workspaceFolder}"
         }
     ],
     "inputs": [
