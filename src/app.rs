@@ -777,8 +777,8 @@ impl App {
         match player::playable(&url) {
             Ok(target) if available => {
                 // V tmuxu mpv neví, kde na obrazovce leží jeho část okna.
-                let windowed = kind == Media::Video && protocol == ProtocolType::Kitty && !self.images.tmux();
-                let window = if windowed { Window::new(self.area, self.images.font(), self.shared_memory) } else { None };
+                let windowed = kind != Media::Document && protocol == ProtocolType::Kitty && !self.images.tmux();
+                let window = if windowed { Window::new(kind, self.area, self.images.font(), self.shared_memory) } else { None };
                 self.playback = Some(Playback { target, kind, protocol, temporary: false, window });
             }
             Ok(target) => self.launch(&target),
@@ -1386,28 +1386,28 @@ impl App {
         if let Mode::Select { field, index } = self.mode {
             self.draw_select(frame.buffer_mut(), field, index);
         }
-        if let Some(window) = self.playback.as_ref().and_then(|p| p.window) {
-            self.draw_window(frame.buffer_mut(), window.area);
+        if let Some(Playback { kind, window: Some(window), .. }) = self.playback {
+            self.draw_window(frame.buffer_mut(), window.area, kind);
         }
     }
 
-    /// Rámeček pro video. Samotné video do něj kreslí `mpv`, do té doby je v něm jen upozornění.
-    fn draw_window(&self, buf: &mut Buffer, video: Rect) {
-        let area = Rect::new(video.x - 1, video.y - 1, video.width + 2, video.height + 2);
+    /// Rámeček pro video nebo zvuk. Obraz do něj kreslí `mpv`, do té doby je v něm jen upozornění.
+    fn draw_window(&self, buf: &mut Buffer, inner: Rect, kind: Media) {
+        let (title, text) = if kind == Media::Audio { ("Zvuk", "Načítám zvuk…") } else { ("Video", "Načítám video…") };
+        let area = Rect::new(inner.x - 1, inner.y - 1, inner.width + 2, inner.height + 2);
         // Terminál se mohl těsně před přehráním zmenšit.
         if area.intersection(buf.area) != area {
             return;
         }
         Clear.render(area, buf);
         Block::bordered().border_type(BorderType::Rounded).border_style(FRAME).render(area, buf);
-        let room = video.width.saturating_sub(4) as usize;
+        let room = inner.width.saturating_sub(4) as usize;
         let keys = shorten("mezerník pauza   ← → posun   9 0 hlasitost   q zpět", room);
-        draw_label(buf, area.x + 2, area.y, "Video", Style::new().add_modifier(Modifier::BOLD), TOP);
+        draw_label(buf, area.x + 2, area.y, title, Style::new().add_modifier(Modifier::BOLD), TOP);
         draw_label(buf, area.x + 2, area.bottom() - 1, &keys, Style::new().fg(Color::DarkGray), BOTTOM);
         tint(buf, area, self.truecolor);
-        let text = "Načítám video…";
-        let x = video.x + video.width.saturating_sub(text.width() as u16) / 2;
-        buf.set_string(x, video.y + video.height / 2, text, Style::new().fg(Color::Yellow));
+        let x = inner.x + inner.width.saturating_sub(text.width() as u16) / 2;
+        buf.set_string(x, inner.y + inner.height / 2, text, Style::new().fg(Color::Yellow));
     }
 
     fn draw_page(&mut self, buf: &mut Buffer) {

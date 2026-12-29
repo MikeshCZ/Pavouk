@@ -32,14 +32,14 @@ pub struct Playback {
     pub protocol: ProtocolType,
     /// Soubor vznikl jen pro zobrazení a má se pak smazat i se složkou.
     pub temporary: bool,
-    /// Místo pro video uprostřed stránky. Bez něj dostane program celou obrazovku.
+    /// Místo pro video nebo zvuk uprostřed stránky. Bez něj dostane program celou obrazovku.
     pub window: Option<Window>,
 }
 
-/// Okno s videem, kolem kterého zůstane vidět stránka.
+/// Okno s videem nebo obrazem zvuku, kolem kterého zůstane vidět stránka.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Window {
-    /// Plocha videa ve znacích, bez rámečku.
+    /// Plocha obrazu ve znacích, bez rámečku.
     pub area: Rect,
     /// Tatáž plocha v bodech.
     size: (u32, u32),
@@ -48,18 +48,20 @@ pub struct Window {
 }
 
 impl Window {
-    /// Užší okno by nemělo smysl, video pak dostane celou obrazovku.
+    /// Užší okno by nemělo smysl, přehrávání pak dostane celou obrazovku.
     const MIN_COLUMNS: u16 = 24;
 
-    /// Okno 16:9 uprostřed `room`, kolem kterého zbude místo na rámeček. `font` jsou rozměry znaku v bodech.
-    pub fn new(room: Rect, font: (u32, u32), shared: bool) -> Option<Self> {
+    /// Okno uprostřed `room`, kolem kterého zbude místo na rámeček. `font` jsou rozměry znaku v bodech.
+    /// Video ho má 16:9, zvuku stačí poloviční výška.
+    pub fn new(kind: Media, room: Rect, font: (u32, u32), shared: bool) -> Option<Self> {
+        let ratio = if kind == Media::Audio { 32 } else { 16 };
         // Snímky se posílají nekomprimované. Bez sdílené paměti jdou navíc jako text a větší by terminál nestíhal.
         let limit = if shared { 1280 } else { 640 };
         let (columns, rows) = (room.width.saturating_sub(2), room.height.saturating_sub(2));
-        let width = limit.min(u32::from(columns) * font.0).min(u32::from(rows) * font.1 * 16 / 9);
+        let width = limit.min(u32::from(columns) * font.0).min(u32::from(rows) * font.1 * ratio / 9);
         // Celé znaky, ať mezi videem a rámečkem nezůstane mezera.
         let columns = (width / font.0) as u16;
-        let rows = ((width * 9 / 16).div_ceil(font.1) as u16).min(rows);
+        let rows = ((width * 9 / ratio).div_ceil(font.1) as u16).min(rows);
         if columns < Self::MIN_COLUMNS || rows == 0 {
             return None;
         }
@@ -76,7 +78,7 @@ impl Window {
             "--vo-kitty-config-clear=no",
             // Ovládací lišta by myš hledala podle celé obrazovky, ne podle okna.
             "--osc=no",
-            // Video z webu se rozjede, až má pár vteřin do zásoby.
+            // Přehrávání z webu se rozjede, až má pár vteřin do zásoby.
             "--cache-pause-initial=yes",
             "--cache-pause-wait=5",
         ]
@@ -92,6 +94,23 @@ impl Window {
         arguments.extend(numbers.map(|(name, value)| format!("--vo-kitty-{name}={value}").into()));
         arguments.push(if self.shared { "--vo-kitty-use-shm=yes" } else { "--vf=lavfi=[fps=fps='min(source_fps,30)']" }.into());
         arguments
+    }
+
+    /// Zvuk nemá obraz, tak se z něj vytvoří sloupce podle hlasitosti jednotlivých výšek. Nad nimi je název a čas.
+    fn spectrum(&self) -> [OsString; 3] {
+        let (width, height) = self.size;
+        // Málo velkých bodů, ať sloupce vypadají osmibitově jako logo.
+        // Zesiluje se jen signál pro obraz, sloupce by jinak u běžné hudby byly nízké.
+        let graph = format!(
+            "[aid1]asplit[ao][a];[a]aformat=sample_fmts=fltp:channel_layouts=mono,volume=5,\
+             showfreqs=s=64x36:mode=bar:rate=30:ascale=sqrt:fscale=log:colors=0xa855f7,\
+             scale={width}:{height}:flags=neighbor,setsar=1,format=rgb24[vo]"
+        );
+        [
+            format!("--lavfi-complex={graph}").into(),
+            "--osd-font-size=70".into(),
+            "--osd-msg1=${media-title}\n${time-pos}${?duration: / ${duration}}${?pause==yes:   pauza}".into(),
+        ]
     }
 }
 
@@ -198,18 +217,16 @@ fn hand_over(playback: &Playback) -> io::Result<ExitStatus> {
     let mut out = io::stdout();
     queue!(out, DisableMouseCapture, DisableBracketedPaste)?;
     if playback.window.is_none() {
-        queue!(out, Clear(ClearType::All), MoveTo(0, 0), Show)?;
-    }
-    if playback.kind == Media::Audio {
-        writeln!(out, "Přehrávám zvuk.  mezerník: pauza   ← →: posun   9 0: hlasitost   q: zpět do Pavouka\n")?;
+        take_screen(&mut out, playback.kind)?;
     }
     out.flush()?;
     disable_raw_mode()?;
     let run = |window| Command::new(program(playback.kind)).args(arguments(playback, window)).status();
     let mut status = run(playback.window);
-    // Kódem 1 skončí starší mpv, které přepínače pro okno nezná. Celou obrazovku ale umí.
-    if playback.window.is_some() && status.as_ref().is_ok_and(|s| s.code() == Some(1)) {
-        execute!(out, Clear(ClearType::All), MoveTo(0, 0))?;
+    // Kódem 1 skončí starší mpv, které přepínače pro okno nezná, kódem 2 sestavení bez filtrů pro obraz zvuku.
+    let refused = |code| code == Some(1) || code == Some(2) && playback.kind == Media::Audio;
+    if playback.window.is_some() && status.as_ref().is_ok_and(|s| refused(s.code())) {
+        take_screen(&mut out, playback.kind)?;
         status = run(None);
     }
 
@@ -223,11 +240,24 @@ fn hand_over(playback: &Playback) -> io::Result<ExitStatus> {
     status
 }
 
+/// Uvolní programu celou obrazovku.
+fn take_screen(out: &mut io::Stdout, kind: Media) -> io::Result<()> {
+    queue!(out, Clear(ClearType::All), MoveTo(0, 0), Show)?;
+    if kind == Media::Audio {
+        // Řádek může skončit až po návratu z režimu raw, proto i návrat na začátek.
+        write!(out, "Přehrávám zvuk.  mezerník: pauza   ← →: posun   9 0: hlasitost   q: zpět do Pavouka\r\n\r\n")?;
+    }
+    out.flush()
+}
+
 fn arguments(playback: &Playback, window: Option<Window>) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = match playback.kind {
         // Dostává vždy úplnou cestu k místnímu souboru.
         Media::Document => return vec![playback.target.clone()],
-        Media::Video => {
+        Media::Audio if window.is_none() => {
+            vec!["--no-video".into(), "--force-window=no".into(), "--term-osd-bar=yes".into()]
+        }
+        Media::Video | Media::Audio => {
             // Co mpv neumí, to přeskočí. Kreslení ze znaků funguje všude.
             let output = match playback.protocol {
                 ProtocolType::Kitty => "--vo=kitty,tct",
@@ -237,9 +267,11 @@ fn arguments(playback: &Playback, window: Option<Window>) -> Vec<OsString> {
             let colors = if truecolor() { "--vo-tct-256=no" } else { "--vo-tct-256=yes" };
             let mut arguments = vec![output.into(), colors.into(), "--really-quiet".into()];
             arguments.extend(window.iter().flat_map(Window::arguments));
+            if playback.kind == Media::Audio {
+                arguments.extend(window.iter().flat_map(Window::spectrum));
+            }
             arguments
         }
-        Media::Audio => vec!["--no-video".into(), "--force-window=no".into(), "--term-osd-bar=yes".into()],
     };
     // Adresa pochází ze stránky, nesmí se vyložit jako přepínač.
     arguments.extend(["--ytdl=no", "--"].map(OsString::from));
@@ -293,7 +325,7 @@ mod tests {
             temporary: false,
             window: None,
         };
-        let window = Window::new(Rect::new(1, 1, 130, 41), (20, 40), true);
+        let window = Window::new(Media::Video, Rect::new(1, 1, 130, 41), (20, 40), true);
         for arguments in [arguments(&playback, None), arguments(&playback, window)] {
             assert_eq!(arguments[0], OsStr::new("--vo=kitty,tct"));
             assert_eq!(arguments[arguments.len() - 2..], ["--", "--script=x"]);
@@ -303,28 +335,32 @@ mod tests {
     #[test]
     fn window_is_centered_and_limited() {
         let room = Rect::new(1, 1, 130, 41);
-        let window = Window::new(room, (20, 40), true).unwrap();
+        let window = Window::new(Media::Video, room, (20, 40), true).unwrap();
         assert_eq!((window.area, window.size), (Rect::new(34, 12, 64, 18), (1280, 720)));
         let arguments = window.arguments();
         for expected in ["--vo-kitty-left=35", "--vo-kitty-top=13", "--vo-kitty-use-shm=yes"] {
             assert!(arguments.contains(&expected.into()), "{expected}");
         }
 
+        // Zvuk má okno stejně široké a poloviční výšku.
+        let audio = Window::new(Media::Audio, room, (20, 40), true).unwrap();
+        assert_eq!((audio.area, audio.size), (Rect::new(34, 17, 64, 9), (1280, 360)));
+
         // Bez sdílené paměti je okno menší a snímků posílá míň.
-        let slow = Window::new(room, (20, 40), false).unwrap();
+        let slow = Window::new(Media::Video, room, (20, 40), false).unwrap();
         assert_eq!(slow.size, (640, 360));
         assert!(!slow.arguments().contains(&"--vo-kitty-use-shm=yes".into()));
 
         // Rámeček se do stránky vejde v každém terminálu, nebo okno vůbec nevznikne.
         for (width, height) in (0..200).flat_map(|w| (0..60).map(move |h| (w, h))) {
             let room = Rect::new(1, 4, width, height);
-            for font in [(7, 15), (9, 19), (20, 40)] {
-                if let Some(Window { area, .. }) = Window::new(room, font, true) {
+            for (font, kind) in [((7, 15), Media::Video), ((9, 19), Media::Audio), ((20, 40), Media::Video)] {
+                if let Some(Window { area, .. }) = Window::new(kind, room, font, true) {
                     assert!(area.x > room.x && area.right() < room.right(), "{room} {area}");
                     assert!(area.y > room.y && area.bottom() < room.bottom(), "{room} {area}");
                 }
             }
         }
-        assert_eq!(Window::new(Rect::new(1, 1, 20, 10), (20, 40), true), None);
+        assert_eq!(Window::new(Media::Video, Rect::new(1, 1, 20, 10), (20, 40), true), None);
     }
 }

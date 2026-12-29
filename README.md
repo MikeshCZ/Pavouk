@@ -148,7 +148,7 @@ Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Opti
 
 Po dobu přehrávání nebo čtení PDF převezme terminál `mpv` nebo `tdf` a platí jejich vlastní klávesy. Zpátky na stránku se vrátíš klávesou `q`.
 
-V terminálu s protokolem kitty (Kitty, Ghostty, iTerm2) se video přehraje v okně uprostřed stránky, nejvýš v rozlišení 1280×720. Přes SSH a všude, kde terminál neumí sdílenou paměť, je okno menší a video má nejvýš 30 snímků za sekundu. V ostatních terminálech, v tmuxu a se starším `mpv` zabere video celou obrazovku. Nastavení z `mpv.conf` se v okně nepoužije.
+V terminálu s protokolem kitty (Kitty, Ghostty, iTerm2) se video i zvuk přehrají v okně uprostřed stránky, video nejvýš v rozlišení 1280×720. U zvuku okno ukazuje název, čas a sloupce podle hlasitosti jednotlivých výšek. Přes SSH a všude, kde terminál neumí sdílenou paměť, je okno menší a video má nejvýš 30 snímků za sekundu. V ostatních terminálech, v tmuxu a se starším `mpv` zabere přehrávání celou obrazovku. Nastavení z `mpv.conf` se v okně nepoužije.
 
 PDF z webu Pavouk nejdřív stáhne, nejvýš 200 MB, a použije při tom svoje cookies. Otevřou se tak i dokumenty za přihlášením. Po zavření se stažený soubor smaže.
 
