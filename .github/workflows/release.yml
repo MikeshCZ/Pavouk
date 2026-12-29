@@ -62,10 +62,8 @@ jobs:
       - name: Zabalit
         run: |
           version=${GITHUB_REF_NAME//\//-}
-          dir="pavouk-$version-$NAME"
-          mkdir "$dir"
-          cp "target/$TARGET/release/pavouk" LICENSE README.md "$dir"
-          tar -czf "$dir.tar.gz" "$dir"
+          # Program stačí sám, README a licence v sobě ukáže přes --readme a --license.
+          tar -czf "pavouk-$version-$NAME.tar.gz" -C "target/$TARGET/release" pavouk
 
       - uses: actions/upload-artifact@v7
         with:

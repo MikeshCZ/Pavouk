@@ -20,7 +20,7 @@ Použití:
   --reader    režim čtení: z článku zobrazí jen text bez okolí stránky
   --style     ukázková stránka se všemi styly a prvky
   --readme    popis programu: instalace, ovládání a omezení
-  --license   text licence GPL-3.0
+  --license   licence Pavouka i všech použitých knihoven
 
 Spolu s --dump se i tyto stránky vypíšou jako text.
 

@@ -82,7 +82,7 @@ pavouk --reader cs.wikipedia.org         # spustit v režimu čtení
 pavouk --dump --width 80 michalsara.cz   # výpis do textu, jde spojit s --reader
 pavouk --style                           # ukázka všech stylů a prvků, které umí zobrazit
 pavouk --readme                          # tento popis přímo v Pavoukovi
-pavouk --license                         # text licence
+pavouk --license                         # licence Pavouka i všech použitých knihoven
 ```
 
 ### Ovládání
@@ -202,9 +202,11 @@ GitHub Actions pak program otestují, sestaví archivy pro všechny systémy a z
 | `src/images.rs` | stahování a příprava obrázků |
 | `src/js.rs` | načítání přes headless Firefox (WebDriver BiDi) |
 | `src/cookies.rs` | trvalé cookies |
+| `build.rs` | seznam licencí použitých knihoven pro `--license` |
+| `licenses/` | texty licencí, které knihovny samy nepřikládají |
 
 ## Licence
 
 Copyright (C) 2026 Michal Šára
 
-Pavouk je svobodný software pod licencí [GPL-3.0](LICENSE).
+Pavouk je svobodný software pod licencí [GPL-3.0](LICENSE). Licence použitých knihoven vypíše `pavouk --license`; jejich seznam vzniká sám při každém sestavení.

@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "Textový prohlížeč webu do terminálu"
 license = "GPL-3.0-only"
+repository = "https://github.com/MikeshCZ/Pavouk"
 
 [dependencies]
 directories = "6.0.0"
@@ -32,3 +33,6 @@ debug-assertions = false
 
 [profile.release]
 strip = true
+
+[build-dependencies]
+serde_json = "1.0.157"

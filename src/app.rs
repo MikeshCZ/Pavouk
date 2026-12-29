@@ -99,10 +99,28 @@ pub fn static_page(name: &str) -> Option<String> {
         // Ukázka všeho, co umí `render` zobrazit.
         "style" => include_str!("style.html").to_string(),
         "readme" => readme(),
-        "license" => format!("<title>Licence</title><pre>\n{}</pre>", escape(include_str!("../LICENSE"))),
+        "license" => license(),
         "blank" => "<title>Nový panel</title>".to_string(),
         _ => return None,
     })
+}
+
+/// Licence Pavouka i všech knihoven v něm. Program se šíří bez dalších souborů, takže tu musí být všechno.
+fn license() -> String {
+    format!(
+        "<title>Licence</title><h1>Licence</h1>
+        <p>Pavouk {} – textový prohlížeč webu do terminálu<br>Copyright (C) 2026 Michal Šára</p>
+        <p>Pavouk je svobodný software: můžeš ho šířit a upravovat podle licence GNU GPL verze 3. Je poskytován
+        bez jakékoli záruky. Zdrojový kód je na <a href='{url}'>{url}</a>.</p>
+        <p>Přejít na: <a href='#gpl'>GNU GPL verze 3</a>, <a href='#knihovny'>použité knihovny</a>.</p>
+        <h2 id=gpl>GNU GPL verze 3</h2><pre>\n{}</pre>
+        <h2 id=knihovny>Použité knihovny</h2>
+        <p>Program obsahuje tyto knihovny jiných autorů. Zdrojový kód každé z nich najdeš pod odkazem.</p>{}",
+        env!("CARGO_PKG_VERSION"),
+        escape(include_str!("../LICENSE")),
+        include_str!(concat!(env!("OUT_DIR"), "/licenses.html")),
+        url = env!("CARGO_PKG_REPOSITORY"),
+    )
 }
 
 /// README zabalené v programu. Soubory z repozitáře nahradí jejich zabalené podoby.
@@ -1705,6 +1723,19 @@ mod tests {
         assert_eq!(matches("Kůň a KŮŇ", "kůň"), [(0, 3), (6, 3)]);
         assert_eq!(matches("日本 a", "A"), [(5, 1)]);
         assert!(matches("abc", "").is_empty());
+    }
+
+    #[test]
+    fn license_covers_libraries() {
+        let html = license();
+        assert!(html.contains("https://github.com/") && html.contains("END OF TERMS AND CONDITIONS"));
+        // Přímé závislosti z Cargo.toml.
+        let manifest = include_str!("../Cargo.toml");
+        let section = manifest.split("[dependencies]").nth(1).unwrap().split("\n[").next().unwrap();
+        for name in section.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once(" = ")).map(|l| l.0) {
+            assert!(html.contains(&format!(">{name}</a>")), "chybí {name}");
+        }
+        assert!(html.contains("Mozilla Public License Version 2.0") && html.contains("The Rust Project Contributors"));
     }
 
     #[test]
