@@ -1,5 +1,8 @@
 //! Stahování stránek a převod bajtů na text.
 
+use std::io::{self, Read};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use encoding_rs::{Encoding, UTF_8, WINDOWS_1250, WINDOWS_1252};
@@ -55,16 +58,16 @@ pub fn agent() -> ureq::Agent {
         .into()
 }
 
-/// S `documents` stáhne i obsah PDF, jinak jen oznámí, že jde o dokument.
-pub fn fetch(agent: &ureq::Agent, req: &Request, documents: bool) -> Result<Response, String> {
+/// S `documents` stáhne i obsah PDF, jinak jen oznámí, že jde o dokument. Nastavením `cancel` se stahování přeruší.
+pub fn fetch(agent: &ureq::Agent, req: &Request, documents: bool, cancel: &AtomicBool) -> Result<Response, String> {
     match req.url.scheme() {
-        "http" | "https" => fetch_http(agent, req, documents),
+        "http" | "https" => fetch_http(agent, req, documents, cancel),
         "file" => fetch_file(&req.url),
         other => Err(format!("Schéma „{other}:“ neumím otevřít")),
     }
 }
 
-fn fetch_http(agent: &ureq::Agent, req: &Request, documents: bool) -> Result<Response, String> {
+fn fetch_http(agent: &ureq::Agent, req: &Request, documents: bool, cancel: &AtomicBool) -> Result<Response, String> {
     let mut target = req.url.clone();
     target.set_fragment(None);
     let accept = "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5";
@@ -115,18 +118,28 @@ fn fetch_http(agent: &ureq::Agent, req: &Request, documents: bool) -> Result<Res
         let pdf = is_pdf(&mime, &url).then(|| {
             let wanted = documents && status < 400;
             // Když se stažení nepovede, zbývá otevřít adresu ve výchozí aplikaci.
-            let body = wanted.then(|| res.body_mut().with_config().limit(MAX_PDF).read_to_vec().ok());
+            let body = wanted.then(|| read_body(res.body_mut(), MAX_PDF, cancel).ok());
             body.flatten().unwrap_or_default()
         });
         return Ok(Response { html: binary_notice(&url, &mime), url, status, pdf });
     }
-    let body = res
-        .body_mut()
-        .with_config()
-        .limit(MAX_BODY)
-        .read_to_vec()
-        .map_err(|e| format!("Chyba při stahování: {e}"))?;
+    let body = read_body(res.body_mut(), MAX_BODY, cancel).map_err(|e| format!("Chyba při stahování: {e}"))?;
     Ok(Response { html: to_html(&body, &content_type, &url), url, status, pdf: None })
+}
+
+/// Čte po částech, aby šlo stahování kdykoli zrušit. Zahozením odpovědi se pak spojení zavře.
+fn read_body(body: &mut ureq::Body, limit: u64, cancel: &AtomicBool) -> Result<Vec<u8>, ureq::Error> {
+    let mut reader = body.with_config().limit(limit).reader();
+    let (mut data, mut part) = (Vec::new(), vec![0; 64 * 1024]);
+    while !cancel.load(Ordering::Relaxed) {
+        match reader.read(&mut part) {
+            Ok(0) => return Ok(data),
+            Ok(n) => data.extend_from_slice(&part[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(io::Error::other("načítání zrušeno").into())
 }
 
 fn fetch_file(url: &Url) -> Result<Response, String> {
@@ -272,18 +285,28 @@ fn charset_label(s: &str) -> Option<String> {
     (!label.is_empty()).then_some(label)
 }
 
+/// Vstup z příkazové řádky. Na rozdíl od adresního řádku má přednost existující soubor, i když vypadá jako adresa.
+pub fn parse_argument(input: &str) -> Option<Url> {
+    if Path::new(input).is_file() { file_url(Path::new(input)) } else { parse_input(input) }
+}
+
+fn file_url(path: &Path) -> Option<Url> {
+    let url = Url::from_file_path(std::path::absolute(path).ok()?).ok()?;
+    // Teprve parser z cesty odstraní „..“, jinak by měl tentýž soubor víc adres.
+    Url::parse(url.as_str()).ok()
+}
+
 /// Vstup z adresního řádku: adresa, cesta k souboru, nebo hledaný výraz.
 pub fn parse_input(input: &str) -> Option<Url> {
     let input = input.trim();
     if input.is_empty() {
         return None;
     }
-    if input.starts_with('/') || input.starts_with("./") || input.starts_with("~/") {
-        let path = match input.strip_prefix("~/") {
-            Some(rest) => directories::BaseDirs::new()?.home_dir().join(rest),
-            None => std::path::absolute(input).ok()?,
+    if ["/", "./", "../", "~/"].iter().any(|p| input.starts_with(p)) {
+        return match input.strip_prefix("~/") {
+            Some(rest) => file_url(&directories::BaseDirs::new()?.home_dir().join(rest)),
+            None => file_url(Path::new(input)),
         };
-        return Url::from_file_path(path).ok();
     }
     if (input.contains("://") || input.starts_with("about:"))
         && let Ok(u) = Url::parse(input)
@@ -305,6 +328,10 @@ pub fn parse_input(input: &str) -> Option<Url> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+    use std::net::TcpListener;
+    use std::sync::Arc;
+
     use super::*;
 
     fn dec(body: &[u8], ct: &str, url: &str) -> String {
@@ -332,6 +359,55 @@ mod tests {
         assert_eq!(p("rust"), "https://html.duckduckgo.com/html/?q=rust");
         assert_eq!(p("/tmp/a.html"), "file:///tmp/a.html");
         assert!(parse_input("  ").is_none());
+        // Cesta se nesmí odeslat do vyhledávače.
+        let parent = p("../a b.html");
+        assert!(parent.starts_with("file:///") && parent.ends_with("/a%20b.html") && !parent.contains(".."), "{parent}");
+        assert_eq!(p("Cargo.toml"), "https://cargo.toml/");
+    }
+
+    #[test]
+    fn argument_prefers_existing_file() {
+        // Testy běží ve složce projektu.
+        let p = |s| parse_argument(s).unwrap();
+        for name in ["Cargo.toml", "src/main.rs"] {
+            assert_eq!(p(name).to_file_path().unwrap(), std::path::absolute(name).unwrap());
+        }
+        assert_eq!(p("chybi.toml").as_str(), "https://chybi.toml/");
+        // Složka není soubor.
+        assert_eq!(p("src").as_str(), "https://html.duckduckgo.com/html/?q=src");
+        assert!(parse_argument("").is_none());
+    }
+
+    /// Server posílá data, dokud druhá strana nezavře spojení. Vrací, kolik jich odeslal.
+    fn endless(mime: &'static str, cancel: Arc<AtomicBool>) -> (Url, std::thread::JoinHandle<usize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 4096]).unwrap();
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {MAX_BODY}\r\n\r\n").unwrap();
+            let mut sent = 0;
+            while sent < MAX_BODY as usize && stream.write_all(&[b'x'; 1024]).is_ok() {
+                sent += 1024;
+                if sent == 256 * 1024 {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                std::thread::sleep(Duration::from_micros(100));
+            }
+            sent
+        });
+        (url, server)
+    }
+
+    #[test]
+    fn cancel_stops_download() {
+        for mime in ["application/pdf", "text/html"] {
+            let cancel = Arc::new(AtomicBool::new(false));
+            let (url, server) = endless(mime, cancel.clone());
+            let result = fetch(&agent(), &Request::get(url), true, &cancel);
+            assert!(result.map_or(true, |r| r.pdf.is_some_and(|data| data.is_empty())), "{mime}");
+            assert!(server.join().unwrap() < MAX_BODY as usize, "{mime}: server odeslal všechno");
+        }
     }
 
     #[test]

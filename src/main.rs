@@ -9,6 +9,7 @@ mod reader;
 mod render;
 
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 
 const USAGE: &str = "\
 pavouk – textový prohlížeč webu
@@ -21,6 +22,7 @@ Použití:
   --style     ukázková stránka se všemi styly a prvky
   --readme    popis programu: instalace, ovládání a omezení
   --license   licence Pavouka i všech použitých knihoven
+  --version   číslo verze
 
 Spolu s --dump se i tyto stránky vypíšou jako text.
 
@@ -37,6 +39,10 @@ fn main() -> ExitCode {
         match arg.as_str() {
             "-h" | "--help" => {
                 println!("{USAGE}");
+                return ExitCode::SUCCESS;
+            }
+            "-V" | "--version" => {
+                println!("pavouk {}", env!("CARGO_PKG_VERSION"));
                 return ExitCode::SUCCESS;
             }
             "--dump" => dump = true,
@@ -56,7 +62,10 @@ fn main() -> ExitCode {
     if internal.is_some() && !words.is_empty() {
         return fail("--style, --readme a --license se zadávají bez adresy");
     }
-    let url = net::parse_input(&internal.unwrap_or_else(|| words.join(" ")));
+    let url = match &internal {
+        Some(page) => net::parse_input(page),
+        None => net::parse_argument(&words.join(" ")),
+    };
     if dump {
         let Some(url) = url else { return fail("Chybí adresa") };
         return match dump_page(url, width, reader) {
@@ -81,7 +90,7 @@ fn dump_page(url: url::Url, width: usize, reader: bool) -> Result<(), String> {
     let internal = if req.url.scheme() == "about" { app::static_page(req.url.path()) } else { None };
     let res = match internal {
         Some(html) => net::Response { url: req.url.clone(), status: 200, html, pdf: None },
-        None => net::fetch(&net::agent(), &req, false)?,
+        None => net::fetch(&net::agent(), &req, false, &AtomicBool::new(false))?,
     };
     let page = page::Page::new(req, res);
     let article = if reader { reader::extract(&page) } else { None };

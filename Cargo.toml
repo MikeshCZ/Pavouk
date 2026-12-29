@@ -2,6 +2,8 @@
 name = "pavouk"
 version = "0.1.0"
 edition = "2024"
+# Nejnižší verze, kterou vyžadují použité knihovny.
+rust-version = "1.90"
 description = "Textový prohlížeč webu do terminálu"
 license = "GPL-3.0-only"
 repository = "https://github.com/MikeshCZ/Pavouk"

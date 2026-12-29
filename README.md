@@ -38,7 +38,7 @@ xattr -d com.apple.quarantine pavouk
 
 ### Ze zdrojového kódu
 
-Potřebuješ aktuální stabilní [Rust](https://www.rust-lang.org/tools/install), na Linuxu navíc překladač C, vývojové soubory OpenSSL a `pkg-config`:
+Potřebuješ [Rust](https://www.rust-lang.org/tools/install) 1.90 nebo novější, na Linuxu navíc překladač C, vývojové soubory OpenSSL a `pkg-config`:
 
 ```sh
 sudo pacman -S --needed base-devel openssl               # Arch Linux a odvozené distribuce
@@ -78,11 +78,13 @@ Skutečné obrázky, ostré video a PDF v `tdf` vyžadují terminál s grafický
 ```sh
 pavouk                                   # domovská stránka
 pavouk cs.wikipedia.org                  # adresa, soubor nebo hledaný výraz
+pavouk stranka.html                      # soubor z aktuální složky má přednost před webem
 pavouk --reader cs.wikipedia.org         # spustit v režimu čtení
 pavouk --dump --width 80 michalsara.cz   # výpis do textu, jde spojit s --reader
 pavouk --style                           # ukázka všech stylů a prvků, které umí zobrazit
 pavouk --readme                          # tento popis přímo v Pavoukovi
 pavouk --license                         # licence Pavouka i všech použitých knihoven
+pavouk --version                         # číslo verze
 ```
 
 ### Ovládání
@@ -202,6 +204,7 @@ GitHub Actions pak program otestují, sestaví archivy pro všechny systémy a z
 | `src/images.rs` | stahování a příprava obrázků |
 | `src/js.rs` | načítání přes headless Firefox (WebDriver BiDi) |
 | `src/cookies.rs` | trvalé cookies |
+| `tests/cli.rs` | testy programu z příkazové řádky |
 | `build.rs` | seznam licencí použitých knihoven pro `--license` |
 | `licenses/` | texty licencí, které knihovny samy nepřikládají |
 

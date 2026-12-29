@@ -99,7 +99,7 @@ fn read(path: &Path) -> io::Result<(String, Map)> {
 }
 
 /// Zámek proti souběžnému zápisu; uvolní se zavřením souboru.
-fn lock(path: &Path) -> io::Result<File> {
+pub fn lock(path: &Path) -> io::Result<File> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -114,10 +114,13 @@ fn private(path: &Path) -> io::Result<File> {
 }
 
 fn write(path: &Path, cookies: &Map) -> io::Result<()> {
+    replace(path, &serde_json::to_vec(&cookies.values().collect::<Vec<_>>())?)
+}
+
+/// Nahradí celý soubor najednou, takže po pádu nezůstane napůl zapsaný.
+pub fn replace(path: &Path, data: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension("tmp");
-    let mut file = private(&tmp)?;
-    serde_json::to_writer(&mut file, &cookies.values().collect::<Vec<_>>())?;
-    file.flush()?;
+    private(&tmp)?.write_all(data)?;
     fs::rename(&tmp, path)
 }
 

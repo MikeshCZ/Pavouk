@@ -462,14 +462,18 @@ impl<'a> Renderer<'a> {
             return;
         }
         let name = el.name();
+        // Po načtení přes Firefox skripty proběhly, takže náhrada za ně na stránku nepatří.
+        let replaced = name == "x-noscript" && self.page.request.js;
         if is_hidden(node)
-            || matches!(name, "script" | "style" | "template" | "svg" | "math" | "head" | "canvas" | "datalist" | "object")
+            || replaced
+            || matches!(name, "script" | "style" | "template" | "svg" | "math" | "canvas" | "datalist" | "object" | "title")
         {
-            // <meta refresh> bývá v hlavičce a bez JavaScriptu je často jediná cesta dál.
-            if name == "head" {
-                self.meta_refresh(node, ctx);
-            }
             return;
+        }
+        // <meta refresh> je bez JavaScriptu často jediná cesta dál. <noscript> v hlavičce ji podle pravidel HTML
+        // předčasně ukončí, proto se <meta> i <title> mohou objevit také v těle stránky.
+        if matches!(name, "head" | "meta") {
+            return self.meta_refresh(node, ctx);
         }
         ctx.depth += 1;
         if ctx.depth > MAX_DEPTH {
@@ -761,8 +765,8 @@ impl<'a> Renderer<'a> {
         ctx
     }
 
-    fn meta_refresh(&mut self, head: NodeRef<'a, Node>, ctx: Ctx) {
-        for n in head.descendants().filter(|n| tag(*n) == "meta") {
+    fn meta_refresh(&mut self, node: NodeRef<'a, Node>, ctx: Ctx) {
+        for n in node.descendants().filter(|n| tag(*n) == "meta") {
             if !attr(n, "http-equiv").is_some_and(|h| h.eq_ignore_ascii_case("refresh")) {
                 continue;
             }
@@ -1140,6 +1144,25 @@ mod tests {
         assert_eq!(text("<script>x</script><p hidden>x<p style='display: none'>x<p>a\u{1b}[31m\u{202e}b", 40), ["a[31mb"]);
         assert_eq!(text("<noscript><p>bez js</p></noscript>", 40), ["bez js"]);
         assert_eq!(text("<a href='javascript:x()'>k</a>", 40), ["k"]);
+    }
+
+    #[test]
+    fn noscript_in_head_keeps_page_intact() {
+        let html = "<head><noscript><img src=/px width=1></noscript><title>Titulek</title><style>b{}</style></head><p>obsah</p>";
+        assert_eq!(text(html, 40), ["obsah"]);
+        assert_eq!(page(html).title, "Titulek");
+
+        let html = "<head><title>T</title><noscript><meta http-equiv=refresh content='0;url=/cil'></noscript></head><p>obsah</p>";
+        let mut p = page(html);
+        let l = render(&p, 60, None, false, None);
+        assert_eq!(line_text(&l.lines[0]), "Stránka přesměrovává na: /cil");
+        assert_eq!(l.items, [Item::Link("/cil".into())]);
+        // Přesměrování přímo v hlavičce se vypíše jen jednou.
+        let direct = "<head><meta http-equiv=refresh content='0;url=/cil'></head><p>obsah</p>";
+        assert_eq!(text(direct, 60), ["Stránka přesměrovává na: /cil", "", "obsah"]);
+
+        p.request.js = true;
+        assert!(render(&p, 60, None, false, None).items.is_empty());
     }
 
     #[test]

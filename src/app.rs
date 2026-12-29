@@ -1,8 +1,8 @@
 //! Interaktivní rozhraní: historie, ovládání a kreslení.
 
 use std::ffi::OsStr;
-use std::io;
-use std::path::PathBuf;
+use std::io::{self, IsTerminal};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,7 +25,7 @@ use ratatui_image::sliced::{SignedPosition, SlicedImage};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use url::Url;
 
-use crate::cookies::Cookies;
+use crate::cookies::{self, Cookies};
 use crate::images::{self, Sizes, Store};
 use crate::js;
 use crate::net::{self, Request, Response, escape};
@@ -349,7 +349,13 @@ struct App {
 }
 
 pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
-    let mut terminal = ratatui::init();
+    if !io::stdout().is_terminal() {
+        return Err(io::Error::other("Pavouk potřebuje terminál. Do souboru nebo roury vypíše stránku s přepínačem --dump"));
+    }
+    let mut terminal = ratatui::try_init().map_err(|e| {
+        let _ = ratatui::try_restore();
+        io::Error::other(format!("Terminál se nepodařilo připravit: {e}"))
+    })?;
     // Dotaz na grafiku musí proběhnout dřív, než začneme číst klávesy.
     let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
     // Ratatui při pádu obnoví terminál, ale o myši a vkládání neví.
@@ -368,7 +374,10 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
         let mut app = App::new(Rect::new(1, 1, size.width.saturating_sub(2), size.height.saturating_sub(2)), picker);
         app.reader = reader;
         if let Some(url) = url {
+            // Navigace zprávu smaže, varování o cookies a záložkách ale musí být vidět.
+            let warning = app.message.take();
             app.navigate(Request::get(url), Nav::Replace);
+            app.message = app.message.take().or(warning);
         }
         while !app.quit {
             if std::mem::take(&mut app.redraw) {
@@ -438,13 +447,14 @@ fn about(name: &str) -> Request {
 
 impl App {
     fn new(area: Rect, picker: Picker) -> Self {
-        let bookmarks = Bookmarks::load();
+        let data = |name: &str| directories::ProjectDirs::from("", "", "pavouk").map(|d| d.data_dir().join(name));
+        let (bookmarks, bookmarks_warning) = Bookmarks::load(data("bookmarks.tsv"));
         let page = internal_page(about("home").url, &bookmarks).expect("domovská stránka existuje");
         let (tx, rx) = channel();
         let agent = net::agent();
         let images = Store::new(picker, agent.clone());
-        let path = directories::ProjectDirs::from("", "", "pavouk").map(|d| d.data_dir().join("cookies.json"));
-        let (cookies, message) = Cookies::load(path, &agent);
+        let (cookies, cookies_warning) = Cookies::load(data("cookies.json"), &agent);
+        let message = [bookmarks_warning, cookies_warning].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
         let mut app = Self {
             agent,
             tab: Tab::new(View::new(page, Look { width: 80, reader_width: 80, reader: false }, &images)),
@@ -507,8 +517,9 @@ impl App {
             });
             self.firefox.get_or_insert_with(js::Worker::new).load(req.url, cancel.clone(), reply);
         } else {
+            let cancel = cancel.clone();
             std::thread::spawn(move || {
-                let _ = tx.send((id, net::fetch(&agent, &req, documents)));
+                let _ = tx.send((id, net::fetch(&agent, &req, documents, &cancel)));
             });
         }
         Loading { id, request, nav, since: Instant::now(), cancel }
@@ -1666,39 +1677,49 @@ struct Bookmarks {
 }
 
 impl Bookmarks {
-    fn load() -> Self {
-        let path = directories::ProjectDirs::from("", "", "pavouk").map(|d| d.data_dir().join("bookmarks.tsv"));
-        let text = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
-        let list = text
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            .map(|l| l.split_once('\t').unwrap_or((l, "")))
-            .map(|(u, t)| (u.to_string(), t.to_string()))
-            .collect();
-        Self { path, list }
+    /// Načte záložky z disku. Druhá hodnota je případné varování pro uživatele.
+    fn load(path: Option<PathBuf>) -> (Self, Option<String>) {
+        let (list, warning) = match path.as_deref().map_or_else(|| Ok(Vec::new()), Self::read) {
+            Ok(list) => (list, None),
+            Err(e) => (Vec::new(), Some(format!("Záložky nejdou načíst: {e}"))),
+        };
+        (Self { path, list }, warning)
+    }
+
+    fn read(path: &Path) -> io::Result<Vec<(String, String)>> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                return Err(io::Error::other("bookmarks.tsv není platný text v UTF-8"));
+            }
+            Err(e) => return Err(e),
+        };
+        let lines = text.lines().filter(|l| !l.trim().is_empty());
+        let split = lines.map(|l| l.split_once('\t').unwrap_or((l, "")));
+        Ok(split.map(|(u, t)| (u.to_string(), t.to_string())).collect())
     }
 
     fn contains(&self, url: &str) -> bool {
         self.list.iter().any(|(u, _)| u == url)
     }
 
+    /// Přidá, nebo odebere záložku. Mění čerstvě načtený soubor, takže změny jiných spuštěných Pavouků zachová.
     fn toggle(&mut self, url: &str, title: &str) -> io::Result<bool> {
-        let mut list = self.list.clone();
+        let path = self.path.as_ref().ok_or_else(|| io::Error::other("neznámý domovský adresář"))?;
+        // Rozhoduje to, co uživatel vidí v záhlaví.
+        let add = !self.contains(url);
+        let _lock = cookies::lock(path)?;
+        // Vadný soubor se nepřepisuje, ať se dá zachránit.
+        let mut list = Self::read(path)?;
         list.retain(|(u, _)| u != url);
-        let added = list.len() == self.list.len();
-        if added {
+        if add {
             list.push((url.to_string(), title.to_string()));
         }
-        let path = self.path.as_ref().ok_or_else(|| io::Error::other("neznámý domovský adresář"))?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
         let text: String = list.iter().map(|(u, t)| format!("{u}\t{t}\n")).collect();
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, text)?;
-        std::fs::rename(&tmp, path)?;
+        cookies::replace(path, text.as_bytes())?;
         self.list = list;
-        Ok(added)
+        Ok(add)
     }
 
     fn html(&self) -> String {
@@ -1762,6 +1783,35 @@ mod tests {
         let samples: Vec<_> = items.iter().filter_map(|i| if let Item::Media { src, .. } = i { Some(src) } else { None }).collect();
         assert_eq!(samples.len(), 3);
         assert!(samples.iter().all(|s| player::sample(s.strip_prefix("about:").unwrap()).is_some()));
+    }
+
+    #[test]
+    fn bookmarks_survive_other_instances_and_damage() {
+        let dir = std::env::temp_dir().join(format!("pavouk-test-bookmarks-{}", std::process::id()));
+        let path = dir.join("bookmarks.tsv");
+        let load = || Bookmarks::load(Some(path.clone()));
+        let saved = || std::fs::read_to_string(&path).unwrap();
+
+        let ((mut a, warning), (mut b, _)) = (load(), load());
+        assert_eq!(warning, None);
+        assert!(a.toggle("https://a.cz/", "A").unwrap());
+        assert!(b.toggle("https://b.cz/", "B").unwrap());
+        assert_eq!(saved(), "https://a.cz/\tA\nhttps://b.cz/\tB\n");
+        assert!(!a.toggle("https://a.cz/", "A").unwrap());
+        assert_eq!(saved(), "https://b.cz/\tB\n");
+        assert!(a.contains("https://b.cz/"));
+
+        let damaged = b"https://b.cz/\tB\nhttps://c.cz/\t\xe1\n";
+        std::fs::write(&path, damaged).unwrap();
+        let (mut c, warning) = load();
+        assert!(warning.is_some());
+        assert!(c.toggle("https://d.cz/", "D").is_err() && a.toggle("https://d.cz/", "D").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), damaged);
+        // Po opravě souboru jde ukládat i bez nového spuštění.
+        std::fs::write(&path, "https://b.cz/\tB\n").unwrap();
+        assert!(c.toggle("https://d.cz/", "D").unwrap());
+        assert_eq!(saved(), "https://b.cz/\tB\nhttps://d.cz/\tD\n");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
