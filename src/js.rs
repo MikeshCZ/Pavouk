@@ -309,6 +309,7 @@ impl Firefox {
             url: snapshot["url"].as_str().and_then(|u| Url::parse(u).ok()).unwrap_or_else(|| url.clone()),
             status: snapshot["status"].as_u64().unwrap_or(200) as u16,
             html: snapshot["html"].as_str().unwrap_or("").to_string(),
+            pdf: false,
         })
     }
 

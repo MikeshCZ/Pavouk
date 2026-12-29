@@ -11,7 +11,7 @@ Textový prohlížeč webu do terminálu. Je napsaný v Rustu nad knihovnou [Rat
 - panely, historie, záložky a hledání na stránce
 - formuláře a trvalé cookies
 - obrázky PNG, JPEG, GIF a WebP přes sixel, kitty nebo iTerm2 protokol, jinde složené ze znaků
-- zvuk a video se po kliknutí přehrají přímo v terminálu přes [mpv](https://mpv.io), bez něj ve výchozí aplikaci
+- zvuk a video se po kliknutí přehrají přímo v terminálu přes [mpv](https://mpv.io), bez něj ve výchozí aplikaci; ta otevírá i dokumenty PDF
 - režim čtení, který z článku nechá jen text bez okolí stránky
 - načtení stránky i s JavaScriptem přes headless Firefox
 - výpis stránky do prostého textu (`--dump`)

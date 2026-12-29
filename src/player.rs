@@ -1,4 +1,4 @@
-//! Přehrávání zvuku a videa přes `mpv` přímo v terminálu.
+//! Přehrávání zvuku a videa přes `mpv` přímo v terminálu a příprava souborů pro jiné programy.
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -15,9 +15,9 @@ use url::Url;
 
 use crate::render::truecolor;
 
-/// Přípony místních souborů, které se smí předat přehrávači.
+/// Přípony místních souborů, které se smí předat jinému programu.
 const MEDIA: &[&str] = &[
-    "aac", "avi", "flac", "m4a", "m4v", "mkv", "mov", "mp3", "mp4", "mpeg", "mpg", "oga", "ogg", "ogv", "opus", "wav", "webm",
+    "aac", "avi", "flac", "m4a", "m4v", "mkv", "mov", "mp3", "mp4", "mpeg", "mpg", "oga", "ogg", "ogv", "opus", "pdf", "wav", "webm",
 ];
 
 /// Co se má přehrát, jakmile rozhraní uvolní terminál.
@@ -44,7 +44,7 @@ pub fn playable(url: &Url) -> Result<OsString, String> {
             // Systém by jinak místo videa mohl spustit třeba program.
             let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
             if !path.is_file() || !MEDIA.contains(&extension.as_str()) {
-                return Err(format!("{} není soubor se zvukem nebo videem", path.display()));
+                return Err(format!("{} není zvuk, video ani PDF", path.display()));
             }
             path
         }
@@ -56,6 +56,7 @@ pub fn playable(url: &Url) -> Result<OsString, String> {
 pub fn sample(name: &str) -> Option<&'static [u8]> {
     match name {
         "ukazka.mp4" => Some(include_bytes!("../assets/ukazka.mp4")),
+        "ukazka.pdf" => Some(include_bytes!("../assets/ukazka.pdf")),
         "ukazka.mp3" => Some(include_bytes!("../assets/ukazka.mp3")),
         _ => None,
     }

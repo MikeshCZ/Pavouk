@@ -31,7 +31,7 @@ use crate::net::{self, Request, Response, escape};
 use crate::page::{Kind, Page, clean};
 use crate::player::{self, Playback};
 use crate::reader::{self, Article};
-use crate::render::{Item, Layout, Line, line_text, render, truecolor};
+use crate::render::{Item, Layout, Line, Media, line_text, render, truecolor};
 
 const TEXT_WIDTH: u16 = 100;
 /// V režimu čtení jsou řádky kratší, lépe se sledují očima.
@@ -377,7 +377,7 @@ fn internal_page(url: Url, bookmarks: &Bookmarks) -> Option<Page> {
         "bookmarks" => format!("<title>Záložky</title><fieldset><legend>Záložky</legend>{}</fieldset>", bookmarks.html()),
         _ => return None,
     };
-    Some(Page::new(Request::get(url.clone()), Response { url, status: 200, html }))
+    Some(Page::new(Request::get(url.clone()), Response { url, status: 200, html, pdf: false }))
 }
 
 fn error_page(request: Request, error: &str) -> Page {
@@ -388,7 +388,7 @@ fn error_page(request: Request, error: &str) -> Page {
         escape(error)
     );
     let url = request.url.clone();
-    Page::new(request, Response { url, status: 0, html })
+    Page::new(request, Response { url, status: 0, html, pdf: false })
 }
 
 fn about(name: &str) -> Request {
@@ -441,6 +441,9 @@ impl App {
         self.message = None;
         if request.url.scheme() == "about" {
             self.tab.loading = None;
+            if request.url.path().ends_with(".pdf") {
+                return self.open_document(&request.url);
+            }
             match internal_page(request.url, &self.bookmarks) {
                 Some(page) => self.show(page, nav),
                 None => self.message = Some("Taková vnitřní stránka není".into()),
@@ -477,8 +480,16 @@ impl App {
         match result {
             Ok(res) => {
                 let status = res.status;
-                self.show(Page::new(loading.request.clone(), res), loading.nav);
-                if status >= 400 {
+                let pdf = res.pdf && status < 400;
+                // Adresa sama nestačí, když dokument vznikl až odesláním formuláře. Pak zůstane upozornění.
+                let document = (pdf && loading.request.post.is_none()).then(|| res.url.clone());
+                // Současná stránka zůstane, jen prázdný panel dostane upozornění s adresou.
+                if document.is_none() || self.tab.view.page.url.as_str() == "about:blank" {
+                    self.show(Page::new(loading.request.clone(), res), loading.nav);
+                }
+                if let Some(url) = document {
+                    self.open_document(&url);
+                } else if status >= 400 {
                     self.message = Some(format!("Server odpověděl chybou {status}"));
                 }
             }
@@ -669,10 +680,11 @@ impl App {
         }
     }
 
-    /// Přehraje zvuk nebo video přes `mpv`, a když není, ve výchozí aplikaci systému.
-    fn play(&mut self, src: &str, video: bool) {
+    /// Přehraje zvuk nebo video přes `mpv`. Dokumenty, a když `mpv` není, tak všechno, otevře výchozí aplikace.
+    fn play(&mut self, src: &str, kind: Media) {
         match self.link_target(src).and_then(|url| player::playable(&url)) {
-            Ok(target) if player::available() => {
+            Ok(target) if kind != Media::Document && player::available() => {
+                let video = kind == Media::Video;
                 self.playback = Some(Playback { target, video, protocol: self.images.protocol_type() });
             }
             Ok(target) => self.launch(&target),
@@ -680,10 +692,18 @@ impl App {
         }
     }
 
+    /// Otevře zvuk, video nebo PDF ve výchozí aplikaci systému.
+    fn open_document(&mut self, url: &Url) {
+        match player::playable(url) {
+            Ok(target) => self.launch(&target),
+            Err(e) => self.message = Some(e),
+        }
+    }
+
     fn open_external(&mut self) {
         if let Some(Item::Media { src, .. }) = self.tab.view.focus.map(|i| self.tab.view.layout.items[i].clone()) {
-            match self.link_target(&src).and_then(|url| player::playable(&url)) {
-                Ok(target) => self.launch(&target),
+            match self.link_target(&src) {
+                Ok(url) => self.open_document(&url),
                 Err(e) => self.message = Some(e),
             }
             return;
@@ -693,6 +713,10 @@ impl App {
             Some(Item::Link(href)) => page.resolve(href),
             _ => Some(page.url.clone()),
         };
+        // Upozornění na místní PDF v novém panelu.
+        if let Some(url) = url.as_ref().filter(|u| u.scheme() == "file" && **u == page.url && u.path().ends_with(".pdf")) {
+            return self.open_document(&url.clone());
+        }
         let Some(url) = url.filter(|u| matches!(u.scheme(), "http" | "https" | "mailto")) else {
             self.message = Some("Tuhle adresu nejde otevřít ve výchozí aplikaci".into());
             return;
@@ -834,7 +858,7 @@ impl App {
         let Some(focus) = self.tab.view.focus else { return };
         let field = match self.tab.view.layout.items[focus].clone() {
             Item::Link(href) => return self.follow(&href),
-            Item::Media { src, video } => return self.play(&src, video),
+            Item::Media { src, kind } => return self.play(&src, kind),
             Item::Field(i) => i,
         };
         let f = &mut self.tab.view.page.fields[field];
@@ -1426,6 +1450,7 @@ impl App {
                     let url = self.tab.view.page.resolve(href).map_or_else(|| clean(href), |u| u.to_string());
                     (url, Style::new().fg(Color::Blue))
                 }
+                Some(Item::Media { kind: Media::Document, .. }) => ("Enter otevře ve výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
                 Some(Item::Media { .. }) => ("Enter přehraje, o otevře ve výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
                 Some(Item::Field(_)) => ("Enter upraví nebo stiskne, s odešle formulář".into(), dim),
                 None => (": adresa   f odkazy   / hledat   h zpět   ? nápověda   q konec".into(), dim),
@@ -1630,7 +1655,7 @@ mod tests {
         let page = internal_page(about("style").url, &Bookmarks { path: None, list: Vec::new() }).unwrap();
         let items = render(&page, 80, None, true, None).items;
         let samples: Vec<_> = items.iter().filter_map(|i| if let Item::Media { src, .. } = i { Some(src) } else { None }).collect();
-        assert_eq!(samples.len(), 2);
+        assert_eq!(samples.len(), 3);
         assert!(samples.iter().all(|s| player::sample(s.strip_prefix("about:").unwrap()).is_some()));
     }
 

@@ -21,11 +21,18 @@ const MAX_DEPTH: usize = 300;
 const MIN_FRAME: usize = 24;
 const MIN_FIELD_FRAME: usize = 10;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Media {
+    Audio,
+    Video,
+    Document,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
     Link(String),
-    /// Zvuk nebo video, přehraje je `player`.
-    Media { src: String, video: bool },
+    /// Obsah, který Pavouk sám nezobrazí a předá ho jinému programu.
+    Media { src: String, kind: Media },
     Field(usize),
 }
 
@@ -712,21 +719,31 @@ impl<'a> Renderer<'a> {
     }
 
     fn media(&mut self, node: NodeRef<'a, Node>, ctx: Ctx) {
-        let playable = matches!(tag(node), "video" | "audio");
         // Vnitřní ukázky smí nabídnout jen vnitřní stránka.
-        let internal = playable && self.page.url.scheme() == "about";
+        let internal = self.page.url.scheme() == "about";
         let src = attr(node, "src")
             .or_else(|| node.descendants().find(|n| tag(*n) == "source").and_then(|n| attr(n, "src")))
             .filter(|s| !s.is_empty() && (internal || !s.starts_with("about:")));
         if let Some(src) = src {
             let title = attr(node, "title").map(|t| format!(": {t}")).unwrap_or_default();
+            let pdf = || {
+                let typed = attr(node, "type").is_some_and(|t| t.trim().eq_ignore_ascii_case("application/pdf"));
+                typed || self.page.resolve(src).is_some_and(|u| u.path().to_ascii_lowercase().ends_with(".pdf"))
+            };
+            let (kind, label) = match tag(node) {
+                "video" => (Some(Media::Video), "▶ video"),
+                "audio" => (Some(Media::Audio), "▶ audio"),
+                _ if pdf() => (Some(Media::Document), "PDF"),
+                other => (None, other),
+            };
+            let label = format!("[{label}{title}]");
             self.out.flush();
-            if playable && ctx.item.is_none() {
-                let item = self.item(Item::Media { src: src.to_string(), video: tag(node) == "video" });
-                let ctx = Ctx { item, style: ctx.style.fg(Color::Cyan), pre: false, ..ctx };
-                self.out.text(&format!("[▶ {}{title}]", tag(node)), ctx);
-            } else {
-                self.labelled_link(&format!("[{}{title}]", tag(node)), Some(src), ctx);
+            match kind.filter(|_| ctx.item.is_none()) {
+                Some(kind) => {
+                    let item = self.item(Item::Media { src: src.to_string(), kind });
+                    self.out.text(&label, Ctx { item, style: ctx.style.fg(Color::Cyan), pre: false, ..ctx });
+                }
+                None => self.labelled_link(&label, Some(src), ctx),
             }
             self.out.flush();
         }
@@ -1175,9 +1192,15 @@ mod tests {
     #[test]
     fn media_are_playable() {
         let html = "<video title=V><source src=/v.mp4></video><audio src=about:ukazka.mp3></audio><iframe src=/i></iframe>
-            <a href=/x><video src=/w.mp4></video></a>";
+            <a href=/x><video src=/w.mp4></video></a><embed src='/d.PDF?x=1' title=D><embed src=/e type=application/pdf>
+            <embed src=about:ukazka.pdf>";
+        let media = |src: &str, kind| Item::Media { src: src.into(), kind };
         let l = render(&page(html), 40, None, false, None);
-        assert_eq!(l.items, [Item::Media { src: "/v.mp4".into(), video: true }, Item::Link("/i".into()), Item::Link("/x".into())]);
+        let links = [Item::Link("/i".into()), Item::Link("/x".into())];
+        assert_eq!(l.items[0], media("/v.mp4", Media::Video));
+        assert_eq!(l.items[1..3], links);
+        assert_eq!(l.items[3..], [media("/d.PDF?x=1", Media::Document), media("/e", Media::Document)]);
+        assert_eq!(line_text(&l.lines[3]), "[PDF: D]");
         assert_eq!(line_text(&l.lines[0]), "[▶ video: V]");
     }
 

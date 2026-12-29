@@ -32,6 +32,8 @@ pub struct Response {
     pub url: Url,
     pub status: u16,
     pub html: String,
+    /// Místo stránky přišel dokument PDF, `html` je jen upozornění.
+    pub pdf: bool,
 }
 
 pub fn agent() -> ureq::Agent {
@@ -89,10 +91,11 @@ fn fetch_http(agent: &ureq::Agent, req: &Request) -> Result<Response, String> {
         .to_string();
     let mime = mime_of(&content_type);
     if is_image(&mime) {
-        return Ok(Response { html: image_page(&url), url, status });
+        return Ok(Response { html: image_page(&url), url, status, pdf: false });
     }
     if !is_textual(&mime) {
-        return Ok(Response { html: binary_notice(&url, &mime), url, status });
+        let pdf = is_pdf(&mime, &url);
+        return Ok(Response { html: binary_notice(&url, &mime), url, status, pdf });
     }
     let body = res
         .body_mut()
@@ -100,7 +103,7 @@ fn fetch_http(agent: &ureq::Agent, req: &Request) -> Result<Response, String> {
         .limit(MAX_BODY)
         .read_to_vec()
         .map_err(|e| format!("Chyba při stahování: {e}"))?;
-    Ok(Response { html: to_html(&body, &content_type, &url), url, status })
+    Ok(Response { html: to_html(&body, &content_type, &url), url, status, pdf: false })
 }
 
 fn fetch_file(url: &Url) -> Result<Response, String> {
@@ -112,7 +115,11 @@ fn fetch_file(url: &Url) -> Result<Response, String> {
     }
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp") {
-        return Ok(Response { url: url.clone(), status: 200, html: image_page(url) });
+        return Ok(Response { url: url.clone(), status: 200, html: image_page(url), pdf: false });
+    }
+    if extension == "pdf" {
+        let html = binary_notice(url, "application/pdf");
+        return Ok(Response { url: url.clone(), status: 200, html, pdf: true });
     }
     if meta.len() > MAX_BODY {
         return Err("Soubor je příliš velký (limit 10 MB)".into());
@@ -120,7 +127,7 @@ fn fetch_file(url: &Url) -> Result<Response, String> {
     let body = std::fs::read(&path).map_err(err)?;
     let is_html = matches!(extension.as_str(), "html" | "htm" | "xhtml");
     let content_type = if is_html { "text/html" } else { "text/plain" };
-    Ok(Response { url: url.clone(), status: 200, html: to_html(&body, content_type, url) })
+    Ok(Response { url: url.clone(), status: 200, html: to_html(&body, content_type, url), pdf: false })
 }
 
 fn is_image(mime: &str) -> bool {
@@ -165,6 +172,12 @@ fn mime_of(content_type: &str) -> String {
 
 fn is_html(mime: &str) -> bool {
     matches!(mime, "" | "text/html" | "application/xhtml+xml")
+}
+
+/// Rozhoduje typ od serveru. Adresa s příponou může být i běžná stránka o souboru, třeba na Wikipedii.
+fn is_pdf(mime: &str, url: &Url) -> bool {
+    let generic = matches!(mime, "application/octet-stream" | "binary/octet-stream" | "application/x-download");
+    matches!(mime, "application/pdf" | "application/x-pdf") || generic && url.path().to_ascii_lowercase().ends_with(".pdf")
 }
 
 fn is_textual(mime: &str) -> bool {
@@ -292,6 +305,15 @@ mod tests {
         assert_eq!(p("rust"), "https://html.duckduckgo.com/html/?q=rust");
         assert_eq!(p("/tmp/a.html"), "file:///tmp/a.html");
         assert!(parse_input("  ").is_none());
+    }
+
+    #[test]
+    fn recognizes_pdf() {
+        let check = |mime, url| is_pdf(mime, &Url::parse(url).unwrap());
+        assert!(check("application/pdf", "https://a.com/pdf/1234"));
+        assert!(check("application/octet-stream", "https://a.com/A.PDF?x=1"));
+        assert!(!check("application/octet-stream", "https://a.com/a.zip"));
+        assert!(!check("text/html", "https://a.com/Soubor:a.pdf"));
     }
 
     #[test]
