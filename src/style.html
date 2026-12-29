@@ -1,0 +1,115 @@
+<title>Ukázka stylů</title>
+<h1>Ukázka stylů a prvků</h1>
+<p>Všechno, co Pavouk umí z HTML zobrazit. Přejít na:
+<a href="#nadpisy">nadpisy</a>, <a href="#text">text</a>, <a href="#odkazy">odkazy</a>, <a href="#seznamy">seznamy</a>,
+<a href="#bloky">bloky</a>, <a href="#tabulky">tabulky</a>, <a href="#formulare">formuláře</a>, <a href="#media">obrázky a média</a>,
+<a href="#ostatni">ostatní</a>.</p>
+
+<h2 id="nadpisy">Nadpisy</h2>
+<h1>Nadpis h1</h1>
+<h2>Nadpis h2</h2>
+<h3>Nadpis h3</h3>
+<h4>Nadpis h4</h4>
+<h5>Nadpis h5</h5>
+<h6>Nadpis h6</h6>
+
+<h2 id="text">Styly textu</h2>
+<table>
+<tr><th>Značka<th>Ukázka
+<tr><td><code>b, strong</code><td><b>tučný text</b>, <strong>důležitý text</strong>
+<tr><td><code>i, em, cite, dfn, var</code><td><i>kurzíva</i>, <em>důraz</em>, <cite>název díla</cite>, <dfn>pojem</dfn>, <var>proměnná</var>
+<tr><td><code>u, ins</code><td><u>podtržený text</u>, <ins>vložený text</ins>
+<tr><td><code>s, del, strike</code><td><s>neplatný text</s>, <del>smazaný text</del>, <strike>přeškrtnutý text</strike>
+<tr><td><code>mark</code><td><mark>zvýrazněný text</mark>
+<tr><td><code>code, kbd, samp, tt</code><td><code>kód</code>, <kbd>Ctrl+C</kbd>, <samp>výstup programu</samp>, <tt>strojopis</tt>
+<tr><td>kombinace<td><b><i>tučná kurzíva</i></b>, <u><b>tučný podtržený</b></u>, <mark><code>kód ve zvýraznění</code></mark>
+</table>
+<p>Odstavec se zalamuje podle šířky okna a řádky jsou zarovnané doleva. Nadbytečné     mezery
+a konce řádků se slučují, pevná&nbsp;mezera drží slova pohromadě.<br>Značka <code>br</code> začne nový řádek.</p>
+
+<h2 id="odkazy">Odkazy</h2>
+<ul>
+<li><a href="https://example.com/">Odkaz na web</a>
+<li><a href="#nadpisy">Odkaz na místo na této stránce</a>
+<li><a href="https://example.com/"><b>Tučný</b> a <i>šikmý</i> odkaz</a>
+<li><a href="https://example.com/" aria-label="Odkaz jen s ikonou"></a> (text z <code>aria-label</code>)
+<li><a href="mailto:nekdo@example.com">E-mailová adresa</a> (otevře ji klávesa <kbd>o</kbd>)
+</ul>
+
+<h2 id="seznamy">Seznamy</h2>
+<h3>Odrážky (ul)</h3>
+<ul><li>první položka<li>druhá položka<ul><li>vnořená položka<ul><li>ještě hlouběji</ul></ul>
+<li>delší položka, která se v užším okně zalomí na další řádek a její pokračování zůstane odsazené pod začátkem textu</ul>
+<h3>Číslování (ol)</h3>
+<ol><li>první krok<li>druhý krok<ol><li>dílčí krok</ol></ol>
+<ol start="9"><li>číslování od devíti<li>pokračování</ol>
+<h3>Nabídka (menu)</h3>
+<menu><li>Nový<li>Otevřít</menu>
+<h3>Pojmy (dl, dt, dd)</h3>
+<dl><dt>Pavouk<dd>Členovec s osmi nohama.<dt>Pavouk<dd>Prohlížeč webu do terminálu.</dl>
+
+<h2 id="bloky">Bloky</h2>
+<h3>Citace (blockquote)</h3>
+<blockquote><p>Citovaný odstavec se svislou čarou vlevo.</p><blockquote>Citace uvnitř citace.</blockquote></blockquote>
+<h3>Předformátovaný text (pre)</h3>
+<pre>
+fn main() {
+    println!("Mezery a řádky zůstávají.");
+}
+</pre>
+<h3>Oddělovač (hr)</h3>
+<hr>
+<h3>Adresa (address)</h3>
+<address>Pavouk<br>U Sítě 8</address>
+<h3>Rozbalovací blok (details)</h3>
+<details><summary>Souhrn</summary>Obsah je vždy rozbalený.</details>
+
+<h2 id="tabulky">Tabulky</h2>
+<h3>Se záhlavím</h3>
+<table>
+<caption>Popisek tabulky (caption)</caption>
+<thead><tr><th>Druh<th>Nohy<th>Poznámka</thead>
+<tbody><tr><td>Křižák<td>8<td>staví kruhové sítě
+<tr><td>Skákavka<td>8<td>má dobrý zrak a <b>skáče</b>, delší text se v buňce zalomí</tbody>
+<tfoot><tr><td>Mravenec<td>6<td><a href="https://example.com/">není pavouk</a></tfoot>
+</table>
+<h3>Sloučené buňky (colspan, rowspan)</h3>
+<table>
+<tr><th>Den<th>Dopoledne<th>Odpoledne
+<tr><td rowspan="2">Pondělí<td>lov<td>odpočinek
+<tr><td colspan="2">předení sítě po celý den
+</table>
+<h3>Bez záhlaví</h3>
+<table><tr><td>levý sloupec<td>pravý sloupec<tr><td>1<td>2</table>
+
+<h2 id="formulare">Formuláře</h2>
+<p>Pole jdou vyzkoušet, formulář se ale nikam neodesílá.</p>
+<form>
+<p>Text <input name="text" value="vyplněný"></p>
+<p>Nápověda v poli <input type="search" name="hledat" size="30" placeholder="Hledat na webu"></p>
+<p>Heslo <input type="password" name="heslo" value="tajne"></p>
+<p>Výběr <select name="vyber"><option>První možnost<option selected>Druhá možnost<option>Třetí možnost</select></p>
+<p><input type="checkbox" name="a" checked> zaškrtnuto <input type="checkbox" name="b"> nezaškrtnuto</p>
+<p><input type="radio" name="r" value="1" checked> první volba <input type="radio" name="r" value="2"> druhá volba</p>
+<p>Delší text<br><textarea name="zprava">Víc řádků
+v jednom poli</textarea></p>
+<fieldset><legend>Skupina polí (fieldset, legend)</legend>
+Jméno <input name="jmeno" size="12"> Město <input name="mesto" size="12">
+</fieldset>
+<p><button name="odeslat" value="1">Tlačítko (button)</button> <input type="submit" value="Odeslat (submit)"></p>
+<p>Neaktivní: <input name="x" value="pole" size="8" disabled> <button disabled>Tlačítko</button></p>
+<p>Nahrávání souborů: <input type="file"></p>
+</form>
+
+<h2 id="media">Obrázky a média</h2>
+<figure><img src="about:logo" width="180" alt="Logo Pavouka"><figcaption>Obrázek s popiskem (figure, figcaption)</figcaption></figure>
+<p>Místo obrázku, který nejde zobrazit, je jeho popisek: <img src="about:nic" alt="popisek z atributu alt"></p>
+<video src="https://example.com/video.mp4" title="ukázka"></video>
+<audio src="https://example.com/zvuk.ogg"></audio>
+<iframe src="https://example.com/" title="vložená stránka"></iframe>
+<embed src="https://example.com/dokument.pdf">
+
+<h2 id="ostatni">Ostatní</h2>
+<noscript><p>Obsah <code>noscript</code> se zobrazuje, protože skripty se nespouštějí.</p></noscript>
+<p>Znaky: „české uvozovky“, příliš žluťoučký kůň, &euro; &copy; &rarr; &frac12;, 日本語, 🕷</p>
+<p>Skryté prvky (<code>hidden</code>, <code>display: none</code>) se nevypisují.<span hidden> CHYBA</span><span style="display: none"> CHYBA</span></p>

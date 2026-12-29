@@ -3,7 +3,7 @@
 //! Vše náročné běží ve vláknech na pozadí; rozhraní si jen vyzvedává hotové výsledky.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map};
 use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -235,8 +235,8 @@ impl Store {
     /// Obrázek připravený k vykreslení. Pokud ještě není, zařídí jeho přípravu.
     pub fn protocol(&mut self, url: &Url, size: (u16, u16)) -> Option<&SlicedProtocol> {
         let Some(Entry::Ready(p)) = self.entries.get_mut(url) else { return None };
-        if !p.encoded.contains_key(&size) {
-            p.encoded.insert(size, None);
+        if let hash_map::Entry::Vacant(slot) = p.encoded.entry(size) {
+            slot.insert(None);
             if self.encode.send(Encode { url: url.clone(), size, data: p.data.clone() }).is_ok() {
                 self.waiting += 1;
             }

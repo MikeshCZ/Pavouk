@@ -40,6 +40,7 @@ pavouk                                   # domovská stránka
 pavouk cs.wikipedia.org                  # adresa, soubor nebo hledaný výraz
 pavouk --reader cs.wikipedia.org         # spustit v režimu čtení
 pavouk --dump --width 80 example.com     # výpis do textu, jde spojit s --reader
+pavouk --style                           # ukázka všech stylů a prvků, které umí zobrazit
 ```
 
 ### Ovládání

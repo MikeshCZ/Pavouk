@@ -245,10 +245,10 @@ pub fn parse_input(input: &str) -> Option<Url> {
         };
         return Url::from_file_path(path).ok();
     }
-    if input.contains("://") || input.starts_with("about:") {
-        if let Ok(u) = Url::parse(input) {
-            return Some(u);
-        }
+    if (input.contains("://") || input.starts_with("about:"))
+        && let Ok(u) = Url::parse(input)
+    {
+        return Some(u);
     }
     let host = input.split(['/', '?', '#']).next().unwrap_or("");
     let name = host.split(':').next().unwrap_or("");

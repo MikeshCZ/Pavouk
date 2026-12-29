@@ -1144,6 +1144,27 @@ mod tests {
     }
 
     #[test]
+    fn style_page_shows_everything() {
+        let page = page(crate::app::STYLE);
+        // Značky, se kterými `walk` zachází zvlášť. Nová sem i na ukázkovou stránku patří také.
+        let tags = "a address audio b blockquote br button caption cite code dd del details dfn dl dt em embed fieldset
+            figcaption figure form h1 h2 h3 h4 h5 h6 hr i iframe img input ins kbd legend li mark menu ol p pre s samp select
+            strike strong summary table tbody td textarea tfoot th thead tr tt u ul var video x-noscript";
+        for name in tags.split_whitespace() {
+            assert!(page.html.tree.root().descendants().any(|n| tag(n) == name), "chybí <{name}>");
+        }
+        let sizes = Sizes { font: (10, 20), lookup: &|_| Known::Ready(100, 40) };
+        for width in [10, 24, 40, 80, 120] {
+            let l = render(&page, width, Some(&sizes), true, None);
+            assert!(l.positions.iter().all(Option::is_some));
+            assert!(l.lines.iter().all(|l| line_width(l) <= width && !line_text(l).contains("CHYBA")), "{width}");
+            // Každý vnitřní odkaz má kam vést.
+            let targets = l.items.iter().filter_map(|i| if let Item::Link(h) = i { h.strip_prefix('#') } else { None });
+            assert!(targets.into_iter().all(|t| l.anchors.contains_key(t)));
+        }
+    }
+
+    #[test]
     fn deep_nesting_does_not_overflow() {
         let html = format!("{}konec", "<div><i>".repeat(2_000));
         assert_eq!(text(&html, 40), ["konec"]);

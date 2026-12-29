@@ -80,10 +80,10 @@ impl Page {
     pub fn resolve(&self, href: &str) -> Option<Url> {
         let url = self.base.join(href.trim()).ok()?;
         // DuckDuckGo balí výsledky do přesměrování; jdeme rovnou na cíl.
-        if url.host_str().is_some_and(|h| h.ends_with("duckduckgo.com")) && url.path() == "/l/" {
-            if let Some((_, target)) = url.query_pairs().find(|(k, _)| k == "uddg") {
-                return Url::parse(&target).ok();
-            }
+        if url.host_str().is_some_and(|h| h.ends_with("duckduckgo.com")) && url.path() == "/l/"
+            && let Some((_, target)) = url.query_pairs().find(|(k, _)| k == "uddg")
+        {
+            return Url::parse(&target).ok();
         }
         Some(url)
     }

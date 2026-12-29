@@ -88,6 +88,9 @@ struct Look {
     reader: bool,
 }
 
+/// Ukázka všeho, co umí `render` zobrazit.
+pub const STYLE: &str = include_str!("style.html");
+
 struct View {
     page: Page,
     layout: Layout,
@@ -352,6 +355,7 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
 fn internal_page(url: Url, bookmarks: &Bookmarks) -> Option<Page> {
     let html = match url.path() {
         "help" => HELP.to_string(),
+        "style" => STYLE.to_string(),
         "home" => format!(
             "<title>Pavouk</title><img src='about:logo' width=180 alt=''><h1>Pavouk</h1>
             <form action='https://html.duckduckgo.com/html/'><input name=q size=40 placeholder='Hledat na webu'>
@@ -1369,7 +1373,8 @@ impl App {
 
         let lines = self.tab.view.layout.lines.len();
         let max = lines.saturating_sub(self.height());
-        let position = if max == 0 { "vše".to_string() } else { format!("{} %", self.tab.view.scroll * 100 / max) };
+        let percent = (self.tab.view.scroll * 100).checked_div(max);
+        let position = percent.map_or_else(|| "vše".to_string(), |p| format!("{p} %"));
         let start = area.right() - position.width() as u16 - 4;
         let dim = Style::new().fg(Color::DarkGray);
         draw_label(buf, start, area.y, &position, dim, BOTTOM);
