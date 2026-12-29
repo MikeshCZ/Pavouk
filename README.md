@@ -42,22 +42,59 @@ pavouk --dump --width 80 example.com     # výpis do textu
 
 ### Ovládání
 
+Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`.
+
+**Pohyb po stránce**
+
 | Klávesa | Akce |
 | --- | --- |
-| `?` | úplná nápověda |
-| `:` | zadat adresu nebo hledaný výraz |
-| `f` / `F` | otevřít odkaz podle čísla / v novém panelu |
-| `Tab`, `Enter` | přejít na další odkaz nebo pole, otevřít |
-| `h` / `l` | zpět / vpřed |
-| `/` | hledat na stránce |
-| `b` / `B` | přidat či odebrat záložku / seznam záložek |
-| `t` / `x` | nový panel / zavřít panel |
-| `,` / `.` | předchozí / další panel |
+| `j` / `k`, `↓` / `↑`, kolečko myši | posun po řádcích |
+| mezerník nebo `PgDn` / `PgUp` | posun po stránkách |
+| `d` / `u` | posun po půlstránkách |
+| `g` / `G`, `Home` / `End` | začátek / konec stránky |
+| `m` | přeskočit na hlavní obsah |
+| `/`, pak `n` / `N` | hledat na stránce, další / předchozí výskyt |
+
+**Adresy, odkazy a formuláře**
+
+| Klávesa | Akce |
+| --- | --- |
+| `:`, `Ctrl+L` | zadat adresu nebo hledaný výraz |
+| `e` | upravit současnou adresu |
+| `Tab` / `Shift+Tab` | další / předchozí odkaz nebo pole |
+| `Enter` | otevřít odkaz, upravit pole, stisknout tlačítko |
+| `f` | očíslovat odkazy na obrazovce a vybrat číslem |
+| `s` | odeslat formulář s vybraným polem |
+| `h` / `l`, `←` / `→`, `Backspace` (zpět) | zpět / vpřed |
+| `H` | domovská stránka |
+| `r` | načíst znovu |
 | `J` | načíst stránku přes Firefox i s JavaScriptem |
+| `o` | otevřít odkaz (nebo stránku) ve výchozí aplikaci |
+| `Esc` | zrušit načítání nebo výběr |
+
+**Panely**
+
+| Klávesa | Akce |
+| --- | --- |
+| `t`, `Ctrl+T` | nový panel |
+| `F` | otevřít odkaz podle čísla v novém panelu na pozadí |
+| `T`, prostřední tlačítko myši | otevřít vybraný odkaz / odkaz pod myší v novém panelu na pozadí |
+| `,` / `.`, `Ctrl+PgUp` / `Ctrl+PgDn` | předchozí / další panel |
+| `Alt+1` až `Alt+9`, kliknutí | přejít na panel |
+| `x`, `Ctrl+W` | zavřít panel |
+| `X` | vrátit zavřený panel |
+
+**Ostatní**
+
+| Klávesa | Akce |
+| --- | --- |
+| `b` / `B` | přidat či odebrat záložku / seznam záložek |
 | `i` | zapnout nebo vypnout obrázky |
-| `o` | otevřít ve výchozí aplikaci |
-| `C` `C` | smazat všechny uložené cookies |
-| `q` | konec |
+| `w` | přepnout šířku textu |
+| `C` `C` | smazat všechny uložené cookies (druhý stisk potvrzuje) |
+| `q`, `Ctrl+C` | konec |
+
+Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Option a v Terminálu s Fn.
 
 ### Uložená data
 
