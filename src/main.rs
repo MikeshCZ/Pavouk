@@ -62,7 +62,8 @@ fn dump_page(url: url::Url, width: usize) -> Result<(), String> {
     let res = net::fetch(&net::agent(), &req)?;
     let page = page::Page::new(req, res);
     let mut out = std::io::stdout().lock();
-    for line in &render::render(&page, width, None).lines {
+    // Bez rámečků, aby se výpis dal dál zpracovat a kód z něj kopírovat.
+    for line in &render::render(&page, width, None, false).lines {
         // Zavřená roura (třeba `| head`) není chyba.
         if writeln!(out, "{}", render::line_text(line).trim_end()).is_err() {
             break;

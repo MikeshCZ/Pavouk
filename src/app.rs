@@ -17,7 +17,7 @@ use ratatui::crossterm::event::{
 use ratatui::crossterm::execute;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::widgets::{Block, Clear, Widget};
+use ratatui::widgets::{Block, BorderType, Clear, Widget};
 use ratatui_image::picker::Picker;
 use ratatui_image::sliced::{SignedPosition, SlicedImage};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -31,6 +31,8 @@ use crate::page::{Kind, Page, clean};
 use crate::render::{Item, Layout, Line, line_text, render};
 
 const TEXT_WIDTH: u16 = 100;
+/// Barva rámečku stránky a dialogů.
+const FRAME: Style = Style::new().fg(Color::Magenta);
 const MAX_HISTORY: usize = 30;
 const MAX_CLOSED: usize = 10;
 /// Příkaz, který otevře adresu ve výchozí aplikaci.
@@ -119,7 +121,7 @@ impl View {
 fn lay_out(page: &Page, width: usize, images: &Store) -> Layout {
     let lookup = |url: &Url| images.known(url);
     let sizes = Sizes { font: images.font(), lookup: &lookup };
-    render(page, width, images.enabled.then_some(&sizes))
+    render(page, width, images.enabled.then_some(&sizes), true)
 }
 
 /// Co se má stát se současnou stránkou, až dorazí nová.
@@ -248,7 +250,7 @@ pub fn run(url: Option<Url>) -> io::Result<()> {
 
     let result = (|| {
         let size = terminal.size()?;
-        let mut app = App::new(Rect::new(0, 1, size.width, size.height.saturating_sub(2)), picker);
+        let mut app = App::new(Rect::new(1, 1, size.width.saturating_sub(2), size.height.saturating_sub(2)), picker);
         if let Some(url) = url {
             app.navigate(Request::get(url), Nav::Replace);
         }
@@ -670,7 +672,10 @@ impl App {
         };
         if let Some(i) = next {
             let line = positions[i].map_or(0, |p| p.0);
+            // Pole v rámečku má tři řádky a vidět musí být celé.
+            let last = if matches!(self.tab.view.layout.items[i], Item::Field(_)) { line + 2 } else { line };
             self.tab.view.focus = Some(i);
+            self.reveal(last);
             self.reveal(line);
         }
     }
@@ -1048,7 +1053,7 @@ impl App {
             MouseEventKind::ScrollDown => self.scroll(3),
             MouseEventKind::ScrollUp => self.scroll(-3),
             MouseEventKind::Down(MouseButton::Left) if mouse.row == 0 && self.tabs.len() > 1 => {
-                let bar = self.tab_bar(self.area.width);
+                let bar = self.tab_bar(self.area.width + 2);
                 if let Some(hit) = bar.iter().find(|(_, x, w)| (*x..x + w).contains(&mouse.column)) {
                     self.switch(hit.0);
                 }
@@ -1087,16 +1092,19 @@ impl App {
         if full.height < 3 + bar || full.width < 12 {
             return;
         }
-        let area = Rect::new(full.x, full.y + 1 + bar, full.width, full.height - 2 - bar);
+        let outline = Rect { y: full.y + bar, height: full.height - bar, ..full };
+        let block = Block::bordered().border_type(BorderType::Rounded).border_style(FRAME);
+        let area = block.inner(outline);
         if area != self.area {
             self.area = area;
             self.fit();
         }
+        block.render(outline, frame.buffer_mut());
         self.draw_page(frame.buffer_mut());
         if bar > 0 {
             self.draw_tabs(frame.buffer_mut(), full);
         }
-        self.draw_header(frame.buffer_mut(), Rect { y: full.y + bar, height: 1, ..full });
+        self.draw_header(frame.buffer_mut(), Rect { height: 1, ..outline });
         let bottom = Rect::new(full.x, full.bottom() - 1, full.width, 1);
         if let Some(x) = self.draw_footer(frame.buffer_mut(), bottom) {
             frame.set_cursor_position((x, bottom.y));
@@ -1115,7 +1123,13 @@ impl App {
             let mut x = left;
             for span in line {
                 let focused = span.item.is_some() && span.item == self.tab.view.focus;
-                let style = if focused { span.style.add_modifier(Modifier::REVERSED) } else { span.style };
+                // U pole v rámečku se zvýrazní jen vnitřek, hrany zůstanou čitelné.
+                let edge = span.text.starts_with(['╭', '│', '╰']) && matches!(span.item.map(|i| &self.tab.view.layout.items[i]), Some(Item::Field(_)));
+                let style = match (focused, edge) {
+                    (false, _) => span.style,
+                    (true, true) => span.style.add_modifier(Modifier::BOLD),
+                    (true, false) => span.style.add_modifier(Modifier::REVERSED),
+                };
                 x = buf.set_stringn(x, y, &span.text, right.saturating_sub(x) as usize, style).0;
             }
             if !self.search.is_empty() {
@@ -1193,18 +1207,19 @@ impl App {
     }
 
     fn draw_header(&self, buf: &mut Buffer, area: Rect) {
-        let style = Style::new().add_modifier(Modifier::REVERSED);
-        buf.set_style(area, style);
         let page = &self.tab.view.page;
         let star = if self.bookmarks.contains(page.url.as_str()) { "★ " } else { "" };
         let js = if page.request.js { "[JS] " } else { "" };
         let title = if page.title.is_empty() { "(bez názvu)" } else { &page.title };
-        let width = area.width as usize;
-        let (x, _) = buf.set_stringn(area.x + 1, area.y, format!("{js}{star}{title}"), width * 3 / 5, style.add_modifier(Modifier::BOLD));
-        let room = (area.right().saturating_sub(x + 3)) as usize;
-        let url = shorten(page.url.as_str(), room);
-        let start = area.right().saturating_sub(url.width() as u16 + 1);
-        buf.set_stringn(start, area.y, &url, room, style);
+        let bold = Style::new().add_modifier(Modifier::BOLD);
+        let title = shorten(&format!("{js}{star}{title}"), (area.width as usize * 3 / 5).saturating_sub(4));
+        let x = draw_label(buf, area.x + 2, area.y, &title, bold, TOP);
+        // Adresa končí dva sloupce před rohem a od názvu ji dělí aspoň kousek čáry.
+        let room = area.right().saturating_sub(x + 5) as usize;
+        if room >= 8 {
+            let url = shorten(page.url.as_str(), room);
+            draw_label(buf, area.right() - url.width() as u16 - 4, area.y, &url, Style::default(), TOP);
+        }
     }
 
     /// Vrací sloupec kurzoru, pokud se právě píše.
@@ -1225,8 +1240,12 @@ impl App {
             let secret = matches!(p.kind, PromptKind::Field(i) if self.tab.view.page.fields[i].kind == Kind::Password);
             let show = |c: char| if secret { '•' } else if c == '\n' { '⏎' } else { c };
             let bold = Style::new().add_modifier(Modifier::BOLD);
-            let (x, _) = buf.set_stringn(area.x, area.y, &label, width / 2, bold);
-            let room = (area.right() - x).saturating_sub(1) as usize;
+            let end = area.right() - 3;
+            buf.set_string(area.x + 2, area.y, BOTTOM.0, FRAME);
+            buf.set_string(area.x + 3, area.y, " ".repeat((end - area.x - 3) as usize), Style::default());
+            buf.set_string(end, area.y, BOTTOM.1, FRAME);
+            let (x, _) = buf.set_stringn(area.x + 3, area.y, &label, width / 2, bold);
+            let room = end.saturating_sub(x + 1) as usize;
             // Dlouhý text se posune tak, aby byl kurzor vidět.
             let mut start = p.cursor;
             let mut used = 0;
@@ -1246,9 +1265,9 @@ impl App {
         let lines = self.tab.view.layout.lines.len();
         let max = lines.saturating_sub(self.height());
         let position = if max == 0 { "vše".to_string() } else { format!("{} %", self.tab.view.scroll * 100 / max) };
-        let start = area.right().saturating_sub(position.width() as u16 + 1);
+        let start = area.right() - position.width() as u16 - 4;
         let dim = Style::new().fg(Color::DarkGray);
-        buf.set_string(start, area.y, &position, dim);
+        draw_label(buf, start, area.y, &position, dim, BOTTOM);
 
         let (text, style) = if let Mode::Hints { typed, new_tab } = &self.mode {
             let to = if *new_tab { " do nového panelu" } else { "" };
@@ -1269,19 +1288,21 @@ impl App {
                 None => (": adresa   f odkazy   / hledat   h zpět   ? nápověda   q konec".into(), dim),
             }
         };
-        let room = start.saturating_sub(area.x + 2) as usize;
-        buf.set_stringn(area.x + 1, area.y, shorten(&text, room), room, style);
+        let room = start.saturating_sub(area.x + 5) as usize;
+        if room > 0 {
+            draw_label(buf, area.x + 2, area.y, &shorten(&text, room), style, BOTTOM);
+        }
         None
     }
 
     fn draw_select(&self, buf: &mut Buffer, field: usize, index: usize) {
         let Kind::Select(options) = &self.tab.view.page.fields[field].kind else { return };
         let widest = options.iter().map(|o| o.1.width()).max().unwrap_or(0);
-        let w = (widest as u16).saturating_add(4).clamp(12, self.area.width);
+        let w = (widest as u16).saturating_add(4).max(12).min(self.area.width);
         let h = (options.len().min(1000) as u16 + 2).min(self.area.height);
         let area = Rect::new(self.area.x + (self.area.width - w) / 2, self.area.y + (self.area.height - h) / 2, w, h);
         Clear.render(area, buf);
-        let block = Block::bordered();
+        let block = Block::bordered().border_type(BorderType::Rounded).border_style(FRAME);
         let inner = block.inner(area);
         block.render(area, buf);
         let first = (index + 1).saturating_sub(inner.height as usize);
@@ -1299,6 +1320,17 @@ impl Prompt {
         self.text.insert(self.cursor, c);
         self.cursor += 1;
     }
+}
+
+/// Zakončení popisku vsazeného do horní a dolní hrany rámečku.
+const TOP: (&str, &str) = ("┐", "┌");
+const BOTTOM: (&str, &str) = ("┘", "└");
+
+/// Vsadí popisek do hrany rámečku. Vrací sloupec za ním.
+fn draw_label(buf: &mut Buffer, x: u16, y: u16, text: &str, style: Style, ends: (&str, &str)) -> u16 {
+    let x = buf.set_stringn(x, y, ends.0, 1, FRAME).0;
+    let x = buf.set_stringn(x, y, text, usize::MAX, style).0;
+    buf.set_stringn(x, y, ends.1, 1, FRAME).0
 }
 
 fn item_at(line: &Line, column: usize) -> Option<usize> {
