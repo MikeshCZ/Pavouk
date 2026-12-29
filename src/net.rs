@@ -135,8 +135,8 @@ fn image_page(url: &Url) -> String {
     format!("<title>{name}</title><img src=\"{}\" alt=\"{name}\">", escape(url.as_str()))
 }
 
-/// Logo na domovskou stránku. Předloha je v `assets/logo.svg`.
-const LOGO: &[u8] = include_bytes!("../assets/logo.png");
+/// Logo na domovskou stránku.
+const LOGO: &[u8] = include_bytes!("../assets/logo-8bit.png");
 
 /// Stáhne obrázek. Při jakékoli chybě vrátí `None` a na stránce zůstane popisek.
 pub fn fetch_image(agent: &ureq::Agent, url: &Url, referer: Option<&str>) -> Option<Vec<u8>> {

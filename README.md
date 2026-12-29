@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" alt="Logo Pavouka" width="180">
+  <img src="assets/logo-8bit-napis.png" alt="Logo Pavouka" width="432">
 </p>
 
 # Pavouk
