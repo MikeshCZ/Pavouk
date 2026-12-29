@@ -492,7 +492,7 @@ impl App {
         self.message = None;
         if request.url.scheme() == "about" {
             self.tab.loading = None;
-            if request.url.path().ends_with(".pdf") {
+            if net::has_pdf_extension(&request.url) {
                 return self.view_document(&request.url, &[]);
             }
             match internal_page(request.url, &self.bookmarks) {
@@ -583,7 +583,7 @@ impl App {
     fn open_tab(&mut self, request: Request, background: bool) {
         self.message = None;
         // Ukázkové PDF není stránka, panel by zůstal prázdný.
-        if request.url.scheme() == "about" && request.url.path().ends_with(".pdf") {
+        if request.url.scheme() == "about" && net::has_pdf_extension(&request.url) {
             return self.view_document(&request.url, &[]);
         }
         let internal = internal_page(request.url.clone(), &self.bookmarks);
@@ -800,7 +800,7 @@ impl App {
         };
         // Místní PDF: buď odkaz, na který stránka smí vést, nebo upozornění v novém panelu.
         let allowed = |u: &Url| *u == page.url || self.link_target(u.as_str()).is_ok();
-        let local = |u: &&Url| matches!(u.scheme(), "file" | "about") && u.path().ends_with(".pdf") && allowed(u);
+        let local = |u: &&Url| matches!(u.scheme(), "file" | "about") && net::has_pdf_extension(u) && allowed(u);
         if let Some(url) = url.as_ref().filter(local).cloned() {
             return self.open_document(&url);
         }

@@ -10,6 +10,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use url::Url;
 
 use crate::images::{Known, Sizes, too_small};
+use crate::net::has_pdf_extension;
 use crate::page::{Kind, Page, attr, clean, is_hidden, tag};
 use crate::reader::Article;
 
@@ -466,7 +467,7 @@ impl<'a> Renderer<'a> {
         let replaced = name == "x-noscript" && self.page.request.js;
         if is_hidden(node)
             || replaced
-            || matches!(name, "script" | "style" | "template" | "svg" | "math" | "canvas" | "datalist" | "object" | "title")
+            || matches!(name, "script" | "style" | "template" | "svg" | "math" | "canvas" | "datalist" | "title" | "noframes" | "noembed")
         {
             return;
         }
@@ -510,7 +511,9 @@ impl<'a> Renderer<'a> {
             "br" => self.out.newline(),
             "a" => self.link(node, ctx),
             "img" => self.image(node, ctx),
-            "iframe" | "video" | "audio" | "embed" => self.media(node, ctx),
+            "iframe" | "frame" | "video" | "audio" | "embed" => self.media(node, ctx),
+            // Co Pavouk neumí zobrazit, za to stránka uvnitř značky nabízí náhradu.
+            "object" if self.media_source(node).is_some_and(|src| self.is_pdf(node, src)) => self.media(node, ctx),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.block(node, Ctx { style: heading_style(ctx.style, name), ..ctx });
             }
@@ -717,22 +720,28 @@ impl<'a> Renderer<'a> {
         false
     }
 
-    fn media(&mut self, node: NodeRef<'a, Node>, ctx: Ctx) {
+    fn media_source(&self, node: NodeRef<'a, Node>) -> Option<&'a str> {
         // Vnitřní ukázky smí nabídnout jen vnitřní stránka.
         let internal = self.page.url.scheme() == "about";
-        let src = attr(node, "src")
+        attr(node, if tag(node) == "object" { "data" } else { "src" })
             .or_else(|| node.descendants().find(|n| tag(*n) == "source").and_then(|n| attr(n, "src")))
-            .filter(|s| !s.is_empty() && (internal || !s.starts_with("about:")));
-        if let Some(src) = src {
-            let title = attr(node, "title").map(|t| format!(": {t}")).unwrap_or_default();
-            let pdf = || {
-                let typed = attr(node, "type").is_some_and(|t| t.trim().eq_ignore_ascii_case("application/pdf"));
-                typed || self.page.resolve(src).is_some_and(|u| u.path().to_ascii_lowercase().ends_with(".pdf"))
-            };
+            .filter(|s| !s.is_empty() && (internal || !s.starts_with("about:")))
+    }
+
+    fn is_pdf(&self, node: NodeRef<Node>, src: &str) -> bool {
+        let typed = attr(node, "type").is_some_and(|t| t.trim().eq_ignore_ascii_case("application/pdf"));
+        typed || self.page.resolve(src).is_some_and(|u| has_pdf_extension(&u))
+    }
+
+    fn media(&mut self, node: NodeRef<'a, Node>, ctx: Ctx) {
+        if let Some(src) = self.media_source(node) {
+            // Rámy na rozdíl od ostatních poznáme spíš podle jména.
+            let name = attr(node, "title").or_else(|| attr(node, "name").filter(|_| tag(node) == "frame"));
+            let title = name.map(|t| format!(": {t}")).unwrap_or_default();
             let (kind, label) = match tag(node) {
                 "video" => (Some(Media::Video), "▶ video"),
                 "audio" => (Some(Media::Audio), "▶ audio"),
-                _ if pdf() => (Some(Media::Document), "PDF"),
+                _ if self.is_pdf(node, src) => (Some(Media::Document), "PDF"),
                 other => (None, other),
             };
             let label = format!("[{label}{title}]");
@@ -1223,6 +1232,26 @@ mod tests {
     }
 
     #[test]
+    fn objects_offer_pdf_or_fallback() {
+        let html = "<object data=/a.PDF title=A><a href=/a>stáhnout</a></object><object data=/b type=application/pdf></object>
+            <object data=/c.swf><p>Náhrada, <a href=/c>odkaz</a></p></object><object data=about:ukazka.pdf>nic</object>";
+        let l = render(&page(html), 40, None, false, None);
+        let pdf = |src: &str| Item::Media { src: src.into(), kind: Media::Document };
+        assert_eq!(l.items, [pdf("/a.PDF"), pdf("/b"), Item::Link("/c".into())]);
+        assert_eq!(text(html, 40), ["[PDF: A]", "[PDF]", "", "Náhrada, odkaz", "", "nic"]);
+    }
+
+    #[test]
+    fn frames_are_links() {
+        let html = "<html><head><title>T</title></head><frameset cols='1,2'><frame src=/menu name=menu><frameset>
+            <frame src=/obsah title=Obsah><frame></frameset><noframes><p>Neumí <b>rámy</b></p></noframes></frameset></html>";
+        assert_eq!(text(html, 40), ["[frame: menu]", "[frame: Obsah]"]);
+        let items = render(&page(html), 40, None, false, None).items;
+        assert_eq!(items, [Item::Link("/menu".into()), Item::Link("/obsah".into())]);
+        assert_eq!(text("<p>a</p><noembed><b>x</b></noembed>", 40), ["a"]);
+    }
+
+    #[test]
     fn headings_have_own_colors() {
         assert_eq!(heading_color("h2", true), Color::Rgb(0xfa, 0xb3, 0x87));
         assert_eq!(heading_color("h6", false), Color::Indexed(147));
@@ -1238,7 +1267,7 @@ mod tests {
         let page = page(&crate::app::static_page("style").unwrap());
         // Značky, se kterými `walk` zachází zvlášť. Nová sem i na ukázkovou stránku patří také.
         let tags = "a address audio b blockquote br button caption cite code dd del details dfn dl dt em embed fieldset
-            figcaption figure form h1 h2 h3 h4 h5 h6 hr i iframe img input ins kbd legend li mark menu ol p pre s samp select
+            figcaption figure form h1 h2 h3 h4 h5 h6 hr i iframe img input ins kbd legend li mark menu object ol p pre s samp select
             strike strong summary table tbody td textarea tfoot th thead tr tt u ul var video x-noscript";
         for name in tags.split_whitespace() {
             assert!(page.html.tree.root().descendants().any(|n| tag(n) == name), "chybí <{name}>");

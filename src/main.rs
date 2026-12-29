@@ -8,6 +8,8 @@ mod player;
 mod reader;
 mod render;
 
+use std::ffi::OsStr;
+use std::io::Write;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
@@ -34,29 +36,25 @@ fn main() -> ExitCode {
     let mut internal = None;
     let mut width = 80;
     let mut words = Vec::new();
-    let mut args = std::env::args().skip(1);
+    // Jméno souboru na Linuxu nemusí být platné UTF-8.
+    let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return ExitCode::SUCCESS;
-            }
-            "-V" | "--version" => {
-                println!("pavouk {}", env!("CARGO_PKG_VERSION"));
-                return ExitCode::SUCCESS;
-            }
+        let text = arg.to_string_lossy();
+        match &*text {
+            "-h" | "--help" => return print(USAGE),
+            "-V" | "--version" => return print(concat!("pavouk ", env!("CARGO_PKG_VERSION"))),
             "--dump" => dump = true,
             "--reader" => reader = true,
             "--style" | "--readme" | "--license" if internal.is_some() => {
                 return fail("--style, --readme a --license nejdou spojit");
             }
-            "--style" | "--readme" | "--license" => internal = Some(arg.replace("--", "about:")),
-            "--width" => match args.next().and_then(|w| w.parse().ok()) {
+            "--style" | "--readme" | "--license" => internal = Some(text.replace("--", "about:")),
+            "--width" => match args.next().and_then(|w| w.to_str()?.parse().ok()) {
                 Some(w) => width = w,
                 None => return fail("--width potřebuje číslo"),
             },
             a if a.starts_with("--") => return fail(&format!("Neznámý přepínač {a}\n\n{USAGE}")),
-            _ => words.push(arg),
+            _ => words.push(arg.clone()),
         }
     }
     if internal.is_some() && !words.is_empty() {
@@ -64,7 +62,7 @@ fn main() -> ExitCode {
     }
     let url = match &internal {
         Some(page) => net::parse_input(page),
-        None => net::parse_argument(&words.join(" ")),
+        None => net::parse_argument(words.join(OsStr::new(" "))),
     };
     if dump {
         let Some(url) = url else { return fail("Chybí adresa") };
@@ -79,13 +77,18 @@ fn main() -> ExitCode {
     }
 }
 
+// Zavřená roura (třeba `| head`) není chyba. Makra `println` a `eprintln` by kvůli ní skončila panikou.
+fn print(message: &str) -> ExitCode {
+    let _ = writeln!(std::io::stdout(), "{message}");
+    ExitCode::SUCCESS
+}
+
 fn fail(message: &str) -> ExitCode {
-    eprintln!("{message}");
+    let _ = writeln!(std::io::stderr(), "{message}");
     ExitCode::FAILURE
 }
 
 fn dump_page(url: url::Url, width: usize, reader: bool) -> Result<(), String> {
-    use std::io::Write;
     let req = net::Request::get(url);
     let internal = if req.url.scheme() == "about" { app::static_page(req.url.path()) } else { None };
     let res = match internal {

@@ -1,5 +1,6 @@
 //! Stahování stránek a převod bajtů na text.
 
+use std::ffi::OsStr;
 use std::io::{self, Read};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,6 +13,7 @@ use url::Url;
 
 const MAX_BODY: u64 = 10 * 1024 * 1024;
 const MAX_PDF: u64 = 200 * 1024 * 1024;
+const MAX_REDIRECTS: usize = 10;
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 /// Velké dokumenty se smí stahovat déle, dokud data přicházejí.
 const PDF_TIMEOUT: Option<Duration> = Some(Duration::from_secs(600));
@@ -68,12 +70,10 @@ pub fn fetch(agent: &ureq::Agent, req: &Request, documents: bool, cancel: &Atomi
 }
 
 fn fetch_http(agent: &ureq::Agent, req: &Request, documents: bool, cancel: &AtomicBool) -> Result<Response, String> {
-    let mut target = req.url.clone();
-    target.set_fragment(None);
     let accept = "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5";
     let lang = "cs,en;q=0.7";
     let limit = if documents { PDF_TIMEOUT } else { TIMEOUT };
-    let result = match &req.post {
+    let send = |target: &Url, post: Option<&Vec<(String, String)>>| match post {
         None => agent
             .get(target.as_str())
             .config()
@@ -92,16 +92,39 @@ fn fetch_http(agent: &ureq::Agent, req: &Request, documents: bool, cancel: &Atom
             .timeout_connect(TIMEOUT)
             .timeout_recv_response(TIMEOUT)
             .timeout_per_read(TIMEOUT)
+            .max_redirects(0)
+            .max_redirects_will_error(false)
             .build()
             .header("Accept", accept)
             .header("Accept-Language", lang)
             .send_form(fields.iter().map(|(k, v)| (k.as_str(), v.as_str()))),
     };
-    let mut res = result.map_err(|e| format!("Stránku se nepodařilo načíst: {e}"))?;
+    let (mut target, mut post) = (req.url.clone(), req.post.as_ref());
+    let mut redirects = 0;
+    let mut res = loop {
+        let fragment = target.fragment().map(str::to_string);
+        target.set_fragment(None);
+        let res = send(&target, post).map_err(|e| format!("Stránku se nepodařilo načíst: {e}"))?;
+        target.set_fragment(fragment.as_deref());
+        // Přesměrování po GET vyřídil už ureq. Odeslaný formulář ale zopakovat neumí, a to kódy 307 a 308 vyžadují.
+        let Some(next) = post.and_then(|_| redirect(&res, &target)) else { break res };
+        let next = next?;
+        redirects += 1;
+        if redirects > MAX_REDIRECTS {
+            return Err("Stránku se nepodařilo načíst: příliš mnoho přesměrování".into());
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Načítání zrušeno".into());
+        }
+        if !matches!(res.status().as_u16(), 307 | 308) {
+            post = None;
+        }
+        target = next;
+    };
 
-    let mut url = Url::parse(&res.get_uri().to_string()).unwrap_or(target);
+    let mut url = Url::parse(&res.get_uri().to_string()).unwrap_or_else(|_| target.clone());
     if url.fragment().is_none() {
-        url.set_fragment(req.url.fragment());
+        url.set_fragment(target.fragment());
     }
     let status = res.status().as_u16();
     let content_type = res
@@ -125,6 +148,26 @@ fn fetch_http(agent: &ureq::Agent, req: &Request, documents: bool, cancel: &Atom
     }
     let body = read_body(res.body_mut(), MAX_BODY, cancel).map_err(|e| format!("Chyba při stahování: {e}"))?;
     Ok(Response { html: to_html(&body, &content_type, &url), url, status, pdf: None })
+}
+
+/// Kam odpověď na formulář přesměrovává, pokud vůbec. Bez vlastní kotvy zůstává ta původní.
+fn redirect(res: &ureq::http::Response<ureq::Body>, from: &Url) -> Option<Result<Url, String>> {
+    let status = res.status().as_u16();
+    if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+        return None;
+    }
+    // Některé weby posílají adresu s diakritikou bez zakódování.
+    let location = String::from_utf8_lossy(res.headers().get("location")?.as_bytes()).into_owned();
+    let Some(mut target) = from.join(&location).ok().filter(|u| matches!(u.scheme(), "http" | "https")) else {
+        return Some(Err("Server přesměroval na neplatnou adresu".into()));
+    };
+    if matches!(status, 307 | 308) && from.scheme() == "https" && target.scheme() == "http" {
+        return Some(Err("Server chce vyplněný formulář přeposlat nešifrovaně, Pavouk ho proto dál neposlal".into()));
+    }
+    if target.fragment().is_none() {
+        target.set_fragment(from.fragment());
+    }
+    Some(Ok(target))
 }
 
 /// Čte po částech, aby šlo stahování kdykoli zrušit. Zahozením odpovědi se pak spojení zavře.
@@ -217,7 +260,11 @@ fn is_html(mime: &str) -> bool {
 /// Rozhoduje typ od serveru. Adresa s příponou může být i běžná stránka o souboru, třeba na Wikipedii.
 fn is_pdf(mime: &str, url: &Url) -> bool {
     let generic = matches!(mime, "application/octet-stream" | "binary/octet-stream" | "application/x-download");
-    matches!(mime, "application/pdf" | "application/x-pdf") || generic && url.path().to_ascii_lowercase().ends_with(".pdf")
+    matches!(mime, "application/pdf" | "application/x-pdf") || generic && has_pdf_extension(url)
+}
+
+pub fn has_pdf_extension(url: &Url) -> bool {
+    url.path().to_ascii_lowercase().ends_with(".pdf")
 }
 
 fn is_textual(mime: &str) -> bool {
@@ -252,14 +299,17 @@ pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// Určí kódování: BOM, hlavička, `<meta>`, platné UTF-8, a nakonec odhad podle domény.
+/// Určí kódování: BOM, hlavička, `<meta>` nebo `<?xml?>`, platné UTF-8, a nakonec odhad podle domény.
 fn decode(body: &[u8], content_type: &str, url: &Url) -> String {
     let enc = Encoding::for_bom(body)
         .map(|(e, _)| e)
         .or_else(|| charset_label(content_type).and_then(|l| Encoding::for_label(l.as_bytes())))
         .or_else(|| {
             let head = String::from_utf8_lossy(&body[..body.len().min(4096)]).into_owned();
-            charset_label(&head).and_then(|l| Encoding::for_label(l.as_bytes()))
+            let (meta, xml) = (charset_label(&head), xml_encoding(&head));
+            let labels = if is_html(&mime_of(content_type)) { [meta, xml] } else { [xml, meta] };
+            // Údaj byl čitelný jako ASCII, takže o UTF-16 jít nemůže. Podle normy se pak bere UTF-8.
+            labels.into_iter().flatten().find_map(|l| Encoding::for_label(l.as_bytes())).map(Encoding::output_encoding)
         })
         .unwrap_or_else(|| {
             let host = url.host_str().unwrap_or("");
@@ -275,8 +325,18 @@ fn decode(body: &[u8], content_type: &str, url: &Url) -> String {
 }
 
 fn charset_label(s: &str) -> Option<String> {
+    label_after(s, "charset=")
+}
+
+/// Kódování z úvodního `<?xml version="1.0" encoding="…"?>`.
+fn xml_encoding(head: &str) -> Option<String> {
+    let declaration = head.strip_prefix("<?xml")?.split("?>").next()?;
+    label_after(&declaration.replace(char::is_whitespace, ""), "encoding=")
+}
+
+fn label_after(s: &str, key: &str) -> Option<String> {
     let lower = s.to_ascii_lowercase();
-    let rest = &lower[lower.find("charset=")? + "charset=".len()..];
+    let rest = &lower[lower.find(key)? + key.len()..];
     let label: String = rest
         .trim_start_matches(['"', '\'', ' '])
         .chars()
@@ -286,8 +346,9 @@ fn charset_label(s: &str) -> Option<String> {
 }
 
 /// Vstup z příkazové řádky. Na rozdíl od adresního řádku má přednost existující soubor, i když vypadá jako adresa.
-pub fn parse_argument(input: &str) -> Option<Url> {
-    if Path::new(input).is_file() { file_url(Path::new(input)) } else { parse_input(input) }
+pub fn parse_argument(input: impl AsRef<OsStr>) -> Option<Url> {
+    let path = Path::new(&input);
+    if path.is_file() { file_url(path) } else { parse_input(&path.to_string_lossy()) }
 }
 
 fn file_url(path: &Path) -> Option<Url> {
@@ -347,6 +408,23 @@ mod tests {
         let mut page = b"<meta charset=\"iso-8859-2\">".to_vec();
         page.push(0xb9);
         assert!(dec(&page, "text/html", "http://a.com").ends_with('š'));
+    }
+
+    #[test]
+    fn decodes_by_declaration_in_document() {
+        let xml = |declaration: &str| [declaration.as_bytes(), b"<a>\xb9</a>"].concat();
+        for declaration in ["<?xml version='1.0' encoding='iso-8859-2'?>", "<?xml version=\"1.0\" encoding = \"ISO-8859-2\" ?>"] {
+            assert!(dec(&xml(declaration), "text/xml", "http://a.com").ends_with("<a>š</a>"));
+            assert!(dec(&xml(declaration), "application/xhtml+xml", "http://a.com").ends_with("<a>š</a>"));
+        }
+        // Hlavička serveru má přednost a slovo encoding jinde v textu nic neznamená.
+        assert!(dec(&xml("<?xml encoding='iso-8859-2'?>"), "text/xml; charset=windows-1252", "http://a.com").contains('¹'));
+        assert!(dec(&xml("<b>encoding='iso-8859-2'</b>"), "text/xml", "http://a.com").contains('¹'));
+        // V HTML rozhoduje <meta>, v XML deklarace.
+        let both = xml("<?xml encoding='iso-8859-2'?><meta charset=windows-1252>");
+        assert!(dec(&both, "text/html", "http://a.com").contains('¹'));
+        assert!(dec(&both, "text/xml", "http://a.com").contains('š'));
+        assert!(dec("<meta charset=utf-16><p>kůň".as_bytes(), "text/html", "http://a.com").ends_with("kůň"));
     }
 
     #[test]
@@ -417,6 +495,77 @@ mod tests {
         assert!(check("application/octet-stream", "https://a.com/A.PDF?x=1"));
         assert!(!check("application/octet-stream", "https://a.com/a.zip"));
         assert!(!check("text/html", "https://a.com/Soubor:a.pdf"));
+        assert!(has_pdf_extension(&Url::parse("file:///tmp/A.PDF").unwrap()));
+    }
+
+    /// Na každé další spojení odpoví další z odpovědí. Vrací první řádek a tělo přijatých požadavků.
+    fn serve(answers: Vec<String>) -> (Url, std::thread::JoinHandle<Vec<(String, String)>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let server = std::thread::spawn(move || {
+            let answer = |answer: String| {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = String::new();
+                let (head, body) = loop {
+                    let mut part = [0; 4096];
+                    let n = stream.read(&mut part).unwrap();
+                    request += std::str::from_utf8(&part[..n]).unwrap();
+                    let Some((head, body)) = request.split_once("\r\n\r\n") else { continue };
+                    let length = label_after(head, "content-length:").map_or(0, |l| l.parse().unwrap());
+                    if body.len() >= length {
+                        break (head.lines().next().unwrap().to_string(), body.to_string());
+                    }
+                };
+                write!(stream, "HTTP/1.1 {answer}\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok").unwrap();
+                (head, body)
+            };
+            answers.into_iter().map(answer).collect()
+        });
+        (url, server)
+    }
+
+    #[test]
+    fn form_survives_redirect() {
+        let send = |answers: &[&str]| {
+            let (url, server) = serve(answers.iter().map(|a| a.to_string()).collect());
+            let post = Some(vec![("a".to_string(), "ž 1".to_string())]);
+            let request = Request { url: url.join("/form#x").unwrap(), post, js: false };
+            let response = fetch(&agent(), &request, false, &AtomicBool::new(false)).unwrap();
+            assert_eq!((response.status, response.html.as_str()), (200, "ok"));
+            (server.join().unwrap(), url.make_relative(&response.url).unwrap())
+        };
+        let post = |path: &str| (format!("POST {path} HTTP/1.1"), "a=%C5%BE+1".to_string());
+        let get = |path: &str| (format!("GET {path} HTTP/1.1"), String::new());
+        // 307 a 308 formulář zopakují, ostatní pokračují obyčejným načtením.
+        let (requests, end) = send(&["307 X\r\nLocation: /b", "308 X\r\nLocation: c?d=1", "200 OK"]);
+        assert_eq!(requests, [post("/form"), post("/b"), post("/c?d=1")]);
+        assert_eq!(end, "c?d=1#x");
+        for code in [301, 302, 303] {
+            let (requests, end) = send(&[&format!("{code} X\r\nLocation: /hotovo#y"), "200 OK"]);
+            assert_eq!(requests, [post("/form"), get("/hotovo")]);
+            assert_eq!(end, "hotovo#y");
+        }
+    }
+
+    #[test]
+    fn form_redirect_has_limits() {
+        let answer = |status: u16, location: &str| {
+            let mut response = ureq::http::Response::new(ureq::Body::builder().data(""));
+            *response.status_mut() = status.try_into().unwrap();
+            response.headers_mut().insert("location", location.parse().unwrap());
+            redirect(&response, &Url::parse("https://a.cz/x").unwrap())
+        };
+        assert_eq!(answer(307, "y").unwrap().unwrap().as_str(), "https://a.cz/y");
+        assert!(answer(307, "file:///etc/passwd").unwrap().is_err());
+        // Vyplněná data nesmí ze šifrovaného spojení dál nešifrovaně, obyčejné načtení ano.
+        assert!(answer(307, "http://a.cz/").unwrap().is_err() && answer(308, "http://a.cz/").unwrap().is_err());
+        assert!(answer(303, "http://a.cz/").unwrap().is_ok());
+        assert!(answer(200, "y").is_none());
+
+        let (url, server) = serve(vec!["307 X\r\nLocation: /".to_string(); MAX_REDIRECTS + 1]);
+        let request = Request { url, post: Some(Vec::new()), js: false };
+        assert!(fetch(&agent(), &request, false, &AtomicBool::new(false)).is_err());
+        assert_eq!(server.join().unwrap().len(), MAX_REDIRECTS + 1);
     }
 
     #[test]

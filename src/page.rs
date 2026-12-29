@@ -73,8 +73,10 @@ impl Page {
     pub fn new(request: Request, res: Response) -> Self {
         // Parser bere obsah <noscript> jako holý text. JavaScript nemáme, takže ho chceme zobrazit.
         let html = Html::parse_document(&rename_noscript(&res.html));
-        let find = |name: &str| html.tree.root().descendants().find(|n| tag(*n) == name);
-        let title = find("title").map(|n| clean(&text_of(n))).unwrap_or_default();
+        // Ikony v SVG mívají vlastní <title>, ten stránku nepojmenovává.
+        let in_svg = |n: &NodeRef<Node>| n.ancestors().any(|a| tag(a) == "svg");
+        let title = html.tree.root().descendants().find(|n| tag(*n) == "title" && !in_svg(n));
+        let title = title.map(|n| clean(&text_of(n))).unwrap_or_default();
         let base = html
             .tree
             .root()
@@ -297,6 +299,8 @@ y</textarea></form>"#,
         let p = page("<base href='/x/'><title> A\n B\u{1b}[31m</title>");
         assert_eq!(p.title, "A B[31m");
         assert_eq!(p.resolve("y").unwrap().as_str(), "https://example.com/x/y");
+        assert_eq!(page("<svg><title>Ikona</title></svg><title>Web</title>").title, "Web");
+        assert_eq!(page("<svg><title>Ikona</title></svg>").title, "");
         let ddg = "//duckduckgo.com/l/?uddg=https%3A%2F%2Frust-lang.org%2F&rut=1";
         assert_eq!(p.resolve(ddg).unwrap().as_str(), "https://rust-lang.org/");
     }
