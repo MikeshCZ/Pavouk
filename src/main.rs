@@ -7,6 +7,7 @@ mod page;
 mod player;
 mod reader;
 mod render;
+mod youtube;
 
 use std::ffi::OsStr;
 use std::io::Write;

@@ -12,6 +12,7 @@ Textový prohlížeč webu do terminálu. Je napsaný v Rustu nad knihovnou [Rat
 - formuláře a trvalé cookies
 - obrázky PNG, JPEG, GIF a WebP přes sixel, kitty nebo iTerm2 protokol, jinde složené ze znaků
 - zvuk, video a dokumenty PDF přímo v terminálu přes volitelné programy, jinak ve výchozí aplikaci
+- videa z YouTube přes `mpv` a `yt-dlp`, na jejich stránce i vložená jinde
 - režim čtení, který z článku nechá jen text bez okolí stránky
 - načtení stránky i s JavaScriptem přes headless Firefox
 - výpis stránky do prostého textu (`--dump`)
@@ -58,14 +59,17 @@ Pavouk funguje i bez nich. Stačí je nainstalovat, najde si je sám.
 | Program | K čemu slouží | Když chybí |
 | --- | --- | --- |
 | [mpv](https://mpv.io) | zvuk a video v terminálu | otevře je výchozí aplikace |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) a [Deno](https://deno.com) | videa z YouTube v `mpv` | otevře je výchozí aplikace |
 | [tdf](https://github.com/itsjunetime/tdf) | dokumenty PDF v terminálu | otevře je výchozí aplikace |
 | [Firefox](https://www.mozilla.org/firefox/) | stránky, které potřebují JavaScript (klávesa `J`) | klávesa `J` nefunguje |
 
 ```sh
-brew install mpv tdf             # macOS s Homebrew
-sudo pacman -S mpv tdf firefox   # Arch Linux a odvozené distribuce
-sudo apt install mpv             # Debian a Ubuntu
+brew install mpv yt-dlp deno tdf             # macOS s Homebrew
+sudo pacman -S mpv yt-dlp deno tdf firefox   # Arch Linux a odvozené distribuce
+sudo apt install mpv                         # Debian a Ubuntu
 ```
+
+YouTube se často mění a starší `yt-dlp` s ním přestává fungovat, proto ho udržuj aktuální. V Debianu a Ubuntu bývá v balíčcích zastaralý, tam ho nainstaluj podle [jeho návodu](https://github.com/yt-dlp/yt-dlp/wiki/Installation).
 
 Kde `tdf` v balíčcích není, postupuj podle [jeho README](https://github.com/itsjunetime/tdf#installation).
 
@@ -150,6 +154,8 @@ Po dobu přehrávání nebo čtení PDF převezme terminál `mpv` nebo `tdf` a p
 
 V terminálu s protokolem kitty (Kitty, Ghostty, iTerm2) se video i zvuk přehrají v okně uprostřed stránky, video nejvýš v rozlišení 1280×720. U zvuku okno ukazuje název, čas a sloupce podle hlasitosti jednotlivých výšek. Přes SSH a všude, kde terminál neumí sdílenou paměť, je okno menší a video má nejvýš 30 snímků za sekundu. V ostatních terminálech, v tmuxu a se starším `mpv` zabere přehrávání celou obrazovku. Nastavení z `mpv.conf` se v okně nepoužije.
 
+Stránka videa z YouTube ukáže jen název, autora, náhled a začátek popisu. Video se nestahuje celé předem, `mpv` ho přehrává rovnou z webu v rozlišení nejvýš 720p. Než ho `yt-dlp` najde, trvá to pár vteřin.
+
 PDF z webu Pavouk nejdřív stáhne, nejvýš 200 MB, a použije při tom svoje cookies. Otevřou se tak i dokumenty za přihlášením. Po zavření se stažený soubor smaže.
 
 ### Uložená data
@@ -164,7 +170,7 @@ PDF z webu Pavouk nejdřív stáhne, nejvýš 200 MB, a použije při tom svoje 
 - Se stránkou načtenou přes `J` už nejde živě pracovat, je to jen snímek po proběhnutí skriptů.
 - Firefox spuštěný přes `J` nezná cookies z Pavouka, takže přihlášení se do něj nepřenese.
 - Chybí podpora CSS, SVG a nahrávání souborů.
-- Přehrávače, které stránka skládá až JavaScriptem (třeba YouTube), nejdou spustit.
+- Přehrávače, které stránka skládá až JavaScriptem nejdou spustit. Výjimkou je YouTube, tam ale chybí vyhledávání, seznamy videí a komentáře.
 - Během přehrávání nebo čtení PDF nejde procházet stránky.
 - Režim čtení článek jen odhaduje, na některých webech proto může něco chybět nebo přebývat.
 - Když je Pavouk na macOS násilně ukončen, může Firefox spuštěný přes `J` zůstat běžet na pozadí.
@@ -187,6 +193,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/app.rs` | rozhraní, panely, historie, záložky |
 | `src/net.rs` | stahování, kódování češtiny, adresní řádek |
 | `src/page.rs` | DOM, formuláře a jejich odeslání |
+| `src/youtube.rs` | rozpoznání videí z YouTube a jejich stránka |
 | `src/reader.rs` | hledání článku pro režim čtení |
 | `src/player.rs` | zvuk, video a PDF v terminálu |
 | `src/render.rs` | převod HTML na řádky textu |

@@ -13,6 +13,7 @@ use crate::images::{Known, Sizes, too_small};
 use crate::net::has_pdf_extension;
 use crate::page::{Kind, Page, attr, clean, is_hidden, tag};
 use crate::reader::Article;
+use crate::youtube;
 
 /// Šířka pro měření přirozené velikosti buněk tabulky.
 const UNBOUNDED: usize = 10_000;
@@ -737,10 +738,14 @@ impl<'a> Renderer<'a> {
         if let Some(src) = self.media_source(node) {
             // Rámy na rozdíl od ostatních poznáme spíš podle jména.
             let name = attr(node, "title").or_else(|| attr(node, "name").filter(|_| tag(node) == "frame"));
+            let video = self.page.resolve(src).and_then(|u| youtube::video(&u));
+            let name = name.or(video.is_some().then_some("YouTube"));
+            let src = video.as_ref().map_or(src, Url::as_str);
             let title = name.map(|t| format!(": {t}")).unwrap_or_default();
             let (kind, label) = match tag(node) {
                 "video" => (Some(Media::Video), "▶ video"),
                 "audio" => (Some(Media::Audio), "▶ audio"),
+                _ if video.is_some() => (Some(Media::Video), "▶ video"),
                 _ if self.is_pdf(node, src) => (Some(Media::Document), "PDF"),
                 other => (None, other),
             };
@@ -1229,6 +1234,14 @@ mod tests {
         assert_eq!(l.items[3..], [media("/d.PDF?x=1", Media::Document), media("/e", Media::Document)]);
         assert_eq!(line_text(&l.lines[3]), "[PDF: D]");
         assert_eq!(line_text(&l.lines[0]), "[▶ video: V]");
+    }
+
+    #[test]
+    fn embedded_youtube_is_playable() {
+        let l = render(&page("<iframe src='//www.youtube.com/embed/jNQXAC9IVRw?rel=0'></iframe>"), 40, None, false, None);
+        let src = "https://www.youtube.com/watch?v=jNQXAC9IVRw".into();
+        assert_eq!(l.items, [Item::Media { src, kind: Media::Video }]);
+        assert_eq!(line_text(&l.lines[0]), "[▶ video: YouTube]");
     }
 
     #[test]

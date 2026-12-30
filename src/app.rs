@@ -34,6 +34,7 @@ use crate::page::{Kind, Page, clean};
 use crate::player::{self, Playback, Window};
 use crate::reader::{self, Article};
 use crate::render::{Item, Layout, Line, Media, line_text, render, truecolor};
+use crate::youtube;
 
 const TEXT_WIDTH: u16 = 100;
 /// V režimu čtení jsou řádky kratší, lépe se sledují očima.
@@ -769,7 +770,8 @@ impl App {
             }
         };
         let protocol = self.images.protocol_type();
-        let available = player::available(kind, protocol);
+        let youtube = kind == Media::Video && youtube::video(&url).is_some();
+        let available = player::available(kind, protocol) && (!youtube || player::youtube_available());
         // Vložený dokument z webu se musí nejdřív stáhnout, stejně jako po kliknutí na odkaz.
         if kind == Media::Document && available {
             return self.navigate(Request::get(url), Nav::Push);
@@ -779,7 +781,7 @@ impl App {
                 // V tmuxu mpv neví, kde na obrazovce leží jeho část okna.
                 let windowed = kind != Media::Document && protocol == ProtocolType::Kitty && !self.images.tmux();
                 let window = if windowed { Window::new(kind, self.area, self.images.font(), self.shared_memory) } else { None };
-                self.playback = Some(Playback { target, kind, protocol, temporary: false, window });
+                self.playback = Some(Playback { target, kind, protocol, youtube, temporary: false, window });
             }
             Ok(target) => self.launch(&target),
             Err(e) => self.message = Some(e),
@@ -795,7 +797,7 @@ impl App {
             return self.open_document(url);
         }
         match if temporary { player::save(url, data) } else { player::playable(url) } {
-            Ok(target) => self.playback = Some(Playback { target, kind: Media::Document, protocol, temporary, window: None }),
+            Ok(target) => self.playback = Some(Playback { target, kind: Media::Document, protocol, youtube: false, temporary, window: None }),
             Err(e) => self.message = Some(e),
         }
     }

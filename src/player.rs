@@ -25,11 +25,19 @@ const MEDIA: &[&str] = &[
     "aac", "avi", "flac", "m4a", "m4v", "mkv", "mov", "mp3", "mp4", "mpeg", "mpg", "oga", "ogg", "ogv", "opus", "pdf", "wav", "webm",
 ];
 
+/// Program, přes který `mpv` samo hledá videa z YouTube.
+const YT_DLP: &str = "yt-dlp";
+
+/// Větší obraz by se do okna stejně zmenšoval. Když takový není, vezme se jakýkoli.
+const YOUTUBE_FORMAT: &str = "--ytdl-format=bv*[height<=720]+ba/b[height<=720]/bv*+ba/b";
+
 /// Co se má přehrát nebo zobrazit, jakmile rozhraní uvolní terminál.
 pub struct Playback {
     pub target: OsString,
     pub kind: Media,
     pub protocol: ProtocolType,
+    /// Video z YouTube, jeho skutečnou adresu musí `mpv` zjistit přes `yt-dlp`.
+    pub youtube: bool,
     /// Soubor vznikl jen pro zobrazení a má se pak smazat i se složkou.
     pub temporary: bool,
     /// Místo pro video nebo zvuk uprostřed stránky. Bez něj dostane program celou obrazovku.
@@ -188,7 +196,15 @@ pub fn available(kind: Media, protocol: ProtocolType) -> bool {
     if kind == Media::Document && protocol == ProtocolType::Halfblocks {
         return false;
     }
-    let name = program(kind);
+    installed(program(kind))
+}
+
+/// Jestli jde přehrát video z YouTube.
+pub fn youtube_available() -> bool {
+    installed(YT_DLP)
+}
+
+fn installed(name: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(name).is_file()))
 }
 
@@ -209,6 +225,9 @@ pub fn play(playback: &Playback) -> Result<(), String> {
     match result.map_err(|e| format!("{name} se nepodařilo spustit: {e}"))?.code() {
         // U mpv znamená 4 ukončení signálem, tedy třeba Ctrl+C.
         Some(0 | 4) | None => Ok(()),
+        Some(_) if playback.youtube => {
+            Err(format!("Video není dostupné, nebo je {YT_DLP} zastaralý. Klávesa o zkusí výchozí aplikaci"))
+        }
         Some(_) => Err(format!("{name} soubor nedokáže otevřít, klávesa o zkusí výchozí aplikaci")),
     }
 }
@@ -273,8 +292,13 @@ fn arguments(playback: &Playback, window: Option<Window>) -> Vec<OsString> {
             arguments
         }
     };
+    if playback.youtube {
+        arguments.extend(["--ytdl=yes", YOUTUBE_FORMAT].map(OsString::from));
+    } else {
+        arguments.push("--ytdl=no".into());
+    }
     // Adresa pochází ze stránky, nesmí se vyložit jako přepínač.
-    arguments.extend(["--ytdl=no", "--"].map(OsString::from));
+    arguments.push("--".into());
     arguments.push(playback.target.clone());
     arguments
 }
@@ -318,18 +342,22 @@ mod tests {
 
     #[test]
     fn address_is_never_an_option() {
-        let playback = Playback {
+        let mut playback = Playback {
             target: "--script=x".into(),
             kind: Media::Video,
             protocol: ProtocolType::Kitty,
+            youtube: false,
             temporary: false,
             window: None,
         };
         let window = Window::new(Media::Video, Rect::new(1, 1, 130, 41), (20, 40), true);
         for arguments in [arguments(&playback, None), arguments(&playback, window)] {
             assert_eq!(arguments[0], OsStr::new("--vo=kitty,tct"));
-            assert_eq!(arguments[arguments.len() - 2..], ["--", "--script=x"]);
+            assert_eq!(arguments[arguments.len() - 3..], ["--ytdl=no", "--", "--script=x"]);
         }
+        playback.youtube = true;
+        let arguments = arguments(&playback, window);
+        assert_eq!(arguments[arguments.len() - 4..], ["--ytdl=yes", YOUTUBE_FORMAT, "--", "--script=x"]);
     }
 
     #[test]

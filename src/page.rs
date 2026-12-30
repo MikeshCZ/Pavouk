@@ -5,6 +5,7 @@ use scraper::{Html, Node};
 use url::Url;
 
 use crate::net::{Request, Response};
+use crate::youtube;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
@@ -72,7 +73,10 @@ pub fn clean(s: &str) -> String {
 impl Page {
     pub fn new(request: Request, res: Response) -> Self {
         // Parser bere obsah <noscript> jako holý text. JavaScript nemáme, takže ho chceme zobrazit.
-        let html = Html::parse_document(&rename_noscript(&res.html));
+        let mut html = Html::parse_document(&rename_noscript(&res.html));
+        if !request.js && res.status < 400 && let Some(video) = youtube::video(&res.url) {
+            html = Html::parse_document(&youtube::page(&html, &video));
+        }
         // Ikony v SVG mívají vlastní <title>, ten stránku nepojmenovává.
         let in_svg = |n: &NodeRef<Node>| n.ancestors().any(|a| tag(a) == "svg");
         let title = html.tree.root().descendants().find(|n| tag(*n) == "title" && !in_svg(n));
