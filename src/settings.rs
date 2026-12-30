@@ -1,0 +1,139 @@
+//! Trvalá nastavení, která se mění v nabídce.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value};
+
+use crate::cookies;
+
+/// Hlavní nastavení programu. Každé má dvě polohy.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Setting {
+    Images,
+    Wide,
+    Reader,
+    /// Video skládat vždy ze znaků, i když terminál hlásí, že umí víc.
+    TextVideo,
+}
+
+impl Setting {
+    /// Pořadí v nabídce.
+    pub const ALL: [Self; 4] = [Self::Images, Self::Wide, Self::Reader, Self::TextVideo];
+
+    /// Jméno v souboru.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Images => "images",
+            Self::Wide => "wide",
+            Self::Reader => "reader",
+            Self::TextVideo => "text_video",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Images => "Obrázky",
+            Self::Wide => "Šířka textu",
+            Self::Reader => "Režim čtení",
+            Self::TextVideo => "Video v terminálu",
+        }
+    }
+
+    /// Popis polohy přepínače.
+    pub fn value(self, on: bool) -> &'static str {
+        match (self, on) {
+            (Self::Images, true) => "zapnuté",
+            (Self::Images, false) => "vypnuté",
+            (Self::Wide, true) => "celé okno",
+            (Self::Wide, false) => "nejvýš 100 znaků",
+            (Self::Reader, true) => "zapnutý",
+            (Self::Reader, false) => "vypnutý",
+            (Self::TextVideo, true) => "jen ze znaků",
+            (Self::TextVideo, false) => "automaticky",
+        }
+    }
+
+    /// Klávesa, která totéž přepne přímo na stránce.
+    pub fn shortcut(self) -> Option<char> {
+        match self {
+            Self::Images => Some('i'),
+            Self::Wide => Some('w'),
+            Self::Reader => Some('R'),
+            Self::TextVideo => None,
+        }
+    }
+}
+
+pub struct Settings {
+    path: Option<PathBuf>,
+    saved: Map<String, Value>,
+}
+
+impl Settings {
+    /// Načte nastavení z disku. Druhá hodnota je případné varování pro uživatele.
+    pub fn load(path: Option<PathBuf>) -> (Self, Option<String>) {
+        let (saved, warning) = match path.as_deref().map_or_else(|| Ok(Map::new()), read) {
+            Ok(saved) => (saved, None),
+            Err(e) => (Map::new(), Some(format!("Nastavení nejde načíst: {e}"))),
+        };
+        (Self { path, saved }, warning)
+    }
+
+    pub fn get(&self, setting: Setting) -> bool {
+        self.saved.get(setting.key()).and_then(Value::as_bool).unwrap_or(setting == Setting::Images)
+    }
+
+    /// Uloží jednu hodnotu. Mění čerstvě načtený soubor, takže změny jiných spuštěných Pavouků zachová.
+    pub fn set(&mut self, setting: Setting, on: bool) -> io::Result<()> {
+        let path = self.path.as_ref().ok_or_else(|| io::Error::other("neznámý domovský adresář"))?;
+        let _lock = cookies::lock(path)?;
+        // Vadný soubor se nepřepisuje, ať se dá zachránit.
+        let mut saved = read(path)?;
+        saved.insert(setting.key().into(), on.into());
+        cookies::replace(path, &serde_json::to_vec_pretty(&saved)?)?;
+        self.saved = saved;
+        Ok(())
+    }
+}
+
+fn read(path: &Path) -> io::Result<Map<String, Value>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) if text.trim().is_empty() => Ok(Map::new()),
+        Ok(text) => serde_json::from_str(&text).map_err(|e| io::Error::other(format!("settings.json je poškozený: {e}"))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_survive_other_instances_and_damage() {
+        let dir = std::env::temp_dir().join(format!("pavouk-test-settings-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let load = || Settings::load(Some(path.clone()));
+        let values = || Setting::ALL.map(|s| load().0.get(s));
+
+        let ((mut a, warning), (mut b, _)) = (load(), load());
+        assert_eq!(warning, None);
+        assert_eq!(values(), [true, false, false, false]);
+        a.set(Setting::TextVideo, true).unwrap();
+        b.set(Setting::Images, false).unwrap();
+        assert_eq!(values(), [false, false, false, true]);
+
+        // Neznámé klíče mohla uložit novější verze.
+        std::fs::write(&path, r#"{"nove": 1, "wide": "ano", "reader": true}"#).unwrap();
+        assert_eq!(values(), [true, false, true, false]);
+        a.set(Setting::Reader, false).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("nove"));
+
+        std::fs::write(&path, "nesmysl").unwrap();
+        assert!(load().1.is_some());
+        assert!(a.set(Setting::Wide, true).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "nesmysl");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

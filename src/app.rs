@@ -17,7 +17,7 @@ use ratatui::crossterm::event::{
     KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::crossterm::execute;
-use ratatui::layout::Rect;
+use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::{Block, BorderType, Clear, Widget};
 use ratatui_image::picker::cap_parser::QueryStdioOptions;
@@ -34,6 +34,7 @@ use crate::page::{Kind, Page, clean};
 use crate::player::{self, Playback, Window};
 use crate::reader::{self, Article};
 use crate::render::{Item, Layout, Line, Media, line_text, render, truecolor};
+use crate::settings::{Setting, Settings};
 use crate::youtube;
 
 const TEXT_WIDTH: u16 = 100;
@@ -78,6 +79,7 @@ const HELP: &str = "<title>Nápověda</title><h1>Nápověda</h1>
 <tr><td>/ n N<td>hledat na stránce, další a předchozí výskyt
 <tr><td>b B<td>přidat či odebrat záložku, seznam záložek
 <tr><td>H<td>domovská stránka
+<tr><td>S<td>nastavení, která na rozdíl od kláves platí i po dalším spuštění
 <tr><td>o<td>otevřít odkaz, zvuk, video, PDF nebo celou stránku ve výchozí aplikaci
 <tr><td>C C<td>smazat všechny uložené cookies (druhý stisk potvrzuje)
 <tr><td>w<td>přepnout šířku textu
@@ -315,6 +317,7 @@ enum Mode {
     Prompt(Prompt),
     Hints { typed: String, new_tab: bool },
     Select { field: usize, index: usize },
+    Settings { index: usize },
 }
 
 struct App {
@@ -339,8 +342,11 @@ struct App {
     rx: Receiver<(u64, Result<Response, String>)>,
     search: String,
     bookmarks: Bookmarks,
+    settings: Settings,
     wide: bool,
     reader: bool,
+    /// Video skládat vždy ze znaků.
+    text_video: bool,
     /// Oblast s textem stránky při posledním kreslení.
     area: Rect,
     /// Řádek s panely při posledním kreslení, prázdný při jediném panelu.
@@ -381,7 +387,7 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
     let result = (|| {
         let size = terminal.size()?;
         let mut app = App::new(Rect::new(1, 1, size.width.saturating_sub(2), size.height.saturating_sub(2)), picker);
-        app.reader = reader;
+        app.reader |= reader;
         app.shared_memory = shared_memory;
         if let Some(url) = url {
             // Navigace zprávu smaže, varování o cookies a záložkách ale musí být vidět.
@@ -443,8 +449,8 @@ fn internal_page(url: Url, bookmarks: &Bookmarks) -> Option<Page> {
             "<title>Pavouk</title><img src='about:logo' width=180 alt=''><h1>Pavouk <x-right>v{}</x-right></h1>
             <form action='https://html.duckduckgo.com/html/'><input name=q size=40 placeholder='Hledat na webu'>
             <input type=submit value=Hledat></form>
-            <p><b>:</b> adresa &nbsp; <b>f</b> výběr odkazu &nbsp; <b>/</b> hledání na stránce &nbsp;
-            <b>q</b> konec &nbsp; <a href='about:help'>Nápověda (?)</a></p>
+            <p><b>:</b> adresa &nbsp; <b>f</b> odkazy &nbsp; <b>/</b> hledání &nbsp;
+            <b>S</b> nastavení &nbsp; <b>q</b> konec &nbsp; <a href='about:help'>Nápověda (?)</a></p>
             <fieldset><legend>Záložky</legend>{}</fieldset>",
             env!("CARGO_PKG_VERSION"),
             bookmarks.html()
@@ -472,14 +478,17 @@ fn about(name: &str) -> Request {
 
 impl App {
     fn new(area: Rect, picker: Picker) -> Self {
-        let data = |name: &str| directories::ProjectDirs::from("", "", "pavouk").map(|d| d.data_dir().join(name));
+        let dirs = directories::ProjectDirs::from("", "", "pavouk");
+        let data = |name: &str| dirs.as_ref().map(|d| d.data_dir().join(name));
         let (bookmarks, bookmarks_warning) = Bookmarks::load(data("bookmarks.tsv"));
         let page = internal_page(about("home").url, &bookmarks).expect("domovská stránka existuje");
         let (tx, rx) = channel();
         let agent = net::agent();
-        let images = Store::new(picker, agent.clone());
+        let (settings, settings_warning) = Settings::load(dirs.as_ref().map(|d| d.config_dir().join("settings.json")));
+        let mut images = Store::new(picker, agent.clone());
+        images.enabled = settings.get(Setting::Images);
         let (cookies, cookies_warning) = Cookies::load(data("cookies.json"), &agent);
-        let message = [bookmarks_warning, cookies_warning].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
+        let message = [bookmarks_warning, cookies_warning, settings_warning].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
         let mut app = Self {
             agent,
             tab: Tab::new(View::new(page, Look { width: 80, reader_width: 80, reader: false }, &images)),
@@ -498,8 +507,10 @@ impl App {
             rx,
             search: String::new(),
             bookmarks,
-            wide: false,
-            reader: false,
+            wide: settings.get(Setting::Wide),
+            reader: settings.get(Setting::Reader),
+            text_video: settings.get(Setting::TextVideo),
+            settings,
             area,
             tab_row: Rect::ZERO,
             truecolor: truecolor(),
@@ -699,8 +710,13 @@ impl App {
     }
 
     fn show(&mut self, page: Page, nav: Nav) {
-        // Rozepsaná adresa nebo hledání zůstane; pole a čísla patřily k předchozí stránce.
-        if !matches!(&self.mode, Mode::Prompt(p) if !matches!(p.kind, PromptKind::Field(_))) {
+        // Rozepsaná adresa, hledání a nastavení zůstanou; pole a čísla patřily k předchozí stránce.
+        let keep = match &self.mode {
+            Mode::Prompt(p) => !matches!(p.kind, PromptKind::Field(_)),
+            Mode::Settings { .. } => true,
+            Mode::Normal | Mode::Hints { .. } | Mode::Select { .. } => false,
+        };
+        if !keep {
             self.mode = Mode::Normal;
         }
         self.redraw |= !self.tab.view.layout.pictures.is_empty();
@@ -774,7 +790,7 @@ impl App {
                 return;
             }
         };
-        let protocol = self.images.protocol_type();
+        let protocol = if kind == Media::Document { self.images.protocol_type() } else { self.video_protocol() };
         let youtube = kind == Media::Video && youtube::video(&url).is_some();
         let available = player::available(kind, protocol) && (!youtube || player::youtube_available());
         // Vložený dokument z webu se musí nejdřív stáhnout, stejně jako po kliknutí na odkaz.
@@ -791,6 +807,11 @@ impl App {
             Ok(target) => self.launch(&target),
             Err(e) => self.message = Some(e),
         }
+    }
+
+    /// Protokol pro video a zvuk. Ze znaků se skládají i tam, kde to tak uživatel chce.
+    fn video_protocol(&self) -> ProtocolType {
+        if self.text_video { ProtocolType::Halfblocks } else { self.images.protocol_type() }
     }
 
     /// Ukáže PDF v terminálu, nebo ho otevře ve výchozí aplikaci. `data` má jen stažený dokument.
@@ -874,6 +895,33 @@ impl App {
             (true, false) => "Režim čtení zapnutý, na této stránce ale článek není",
             (false, _) => "Režim čtení vypnutý",
         }.into());
+    }
+
+    fn setting(&self, setting: Setting) -> bool {
+        match setting {
+            Setting::Images => self.images.enabled,
+            Setting::Wide => self.wide,
+            Setting::Reader => self.reader,
+            Setting::TextVideo => self.text_video,
+        }
+    }
+
+    /// Přepne nastavení do ukončení programu. Trvale ho ukládá jen nabídka.
+    fn toggle(&mut self, setting: Setting) {
+        match setting {
+            Setting::Images => {
+                self.images.enabled = !self.images.enabled;
+                self.images.version += 1;
+                self.message = Some(if self.images.enabled { "Obrázky zapnuté" } else { "Obrázky vypnuté" }.into());
+                self.fit();
+            }
+            Setting::Wide => {
+                self.wide = !self.wide;
+                self.fit();
+            }
+            Setting::Reader => self.toggle_reader(),
+            Setting::TextVideo => self.text_video = !self.text_video,
+        }
     }
 
     fn height(&self) -> usize {
@@ -1065,6 +1113,10 @@ impl App {
             Mode::Normal => self.key_normal(key, ctrl),
             Mode::Prompt(_) => self.key_prompt(key, ctrl),
             Mode::Hints { .. } => self.key_hints(key),
+            Mode::Settings { index } => {
+                let index = *index;
+                self.key_settings(key, index);
+            }
             Mode::Select { field, index } => {
                 let field = *field;
                 let count = match &self.tab.view.page.fields[field].kind {
@@ -1169,23 +1221,16 @@ impl App {
                 self.message = Some("Stránka vznikla odesláním formuláře. Odeslat ho znovu? Potvrď dalším r".into());
             }
             KeyCode::Char('r') => self.navigate(self.tab.view.page.request.clone(), Nav::Replace),
-            KeyCode::Char('i') => {
-                self.images.enabled = !self.images.enabled;
-                self.images.version += 1;
-                self.message = Some(if self.images.enabled { "Obrázky zapnuté" } else { "Obrázky vypnuté" }.into());
-                self.fit();
-            }
+            KeyCode::Char('i') => self.toggle(Setting::Images),
             KeyCode::Char('J') => self.load_with_js(),
             KeyCode::Char('b') => self.toggle_bookmark(),
             KeyCode::Char('B') => self.navigate(about("bookmarks"), Nav::Push),
             KeyCode::Char('H') => self.navigate(about("home"), Nav::Push),
             KeyCode::Char('?') | KeyCode::F(1) => self.navigate(about("help"), Nav::Push),
             KeyCode::Char('o') => self.open_external(),
-            KeyCode::Char('R') => self.toggle_reader(),
-            KeyCode::Char('w') => {
-                self.wide = !self.wide;
-                self.fit();
-            }
+            KeyCode::Char('R') => self.toggle(Setting::Reader),
+            KeyCode::Char('w') => self.toggle(Setting::Wide),
+            KeyCode::Char('S') => self.mode = Mode::Settings { index: 0 },
             KeyCode::Esc => {
                 if self.tab.loading.take().is_some() {
                     self.message = Some("Načítání zrušeno".into());
@@ -1195,6 +1240,31 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    fn key_settings(&mut self, key: KeyEvent, index: usize) {
+        self.message = None;
+        let last = Setting::ALL.len() - 1;
+        let index = match key.code {
+            KeyCode::Down | KeyCode::Char('j') => (index + 1).min(last),
+            KeyCode::Up | KeyCode::Char('k') => index.saturating_sub(1),
+            KeyCode::Home => 0,
+            KeyCode::End => last,
+            KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right => {
+                let setting = Setting::ALL[index];
+                self.toggle(setting);
+                if let Err(e) = self.settings.set(setting, self.setting(setting)) {
+                    self.message = Some(format!("Změna platí jen do ukončení, uložit ji nejde: {e}"));
+                }
+                index
+            }
+            KeyCode::Esc | KeyCode::Char('q' | 'S') => {
+                self.mode = Mode::Normal;
+                return;
+            }
+            _ => index,
+        };
+        self.mode = Mode::Settings { index };
     }
 
     fn key_hints(&mut self, key: KeyEvent) {
@@ -1393,6 +1463,9 @@ impl App {
         if let Mode::Select { field, index } = self.mode {
             self.draw_select(frame.buffer_mut(), field, index);
         }
+        if let Mode::Settings { index } = self.mode {
+            self.draw_settings(frame.buffer_mut(), index);
+        }
         if let Some(Playback { kind, window: Some(window), .. }) = self.playback {
             self.draw_window(frame.buffer_mut(), window.area, kind);
         }
@@ -1406,15 +1479,19 @@ impl App {
         if area.intersection(buf.area) != area {
             return;
         }
-        Clear.render(area, buf);
-        Block::bordered().border_type(BorderType::Rounded).border_style(FRAME).render(area, buf);
-        let room = inner.width.saturating_sub(4) as usize;
-        let keys = shorten("mezerník pauza   ← → posun   9 0 hlasitost   q zpět", room);
-        draw_label(buf, area.x + 2, area.y, title, Style::new().add_modifier(Modifier::BOLD), TOP);
-        draw_label(buf, area.x + 2, area.bottom() - 1, &keys, Style::new().fg(Color::DarkGray), BOTTOM);
-        tint(buf, area, self.truecolor);
+        self.draw_box(buf, area, title, "mezerník pauza   ← → posun   9 0 hlasitost   q zpět");
         let x = inner.x + inner.width.saturating_sub(text.width() as u16) / 2;
         buf.set_string(x, inner.y + inner.height / 2, text, Style::new().fg(Color::Yellow));
+    }
+
+    /// Prázdný rámeček přes stránku, v horní hraně s názvem a v dolní s klávesami.
+    fn draw_box(&self, buf: &mut Buffer, area: Rect, title: &str, keys: &str) {
+        Clear.render(area, buf);
+        Block::bordered().border_type(BorderType::Rounded).border_style(FRAME).render(area, buf);
+        let room = area.width.saturating_sub(6) as usize;
+        draw_label(buf, area.x + 2, area.y, &shorten(title, room), Style::new().add_modifier(Modifier::BOLD), TOP);
+        draw_label(buf, area.x + 2, area.bottom() - 1, &shorten(keys, room), Style::new().fg(Color::DarkGray), BOTTOM);
+        tint(buf, area, self.truecolor);
     }
 
     fn draw_page(&mut self, buf: &mut Buffer) {
@@ -1619,6 +1696,49 @@ impl App {
             let style = if i == index { Style::new().add_modifier(Modifier::REVERSED) } else { Style::default() };
             buf.set_style(line, style);
             buf.set_stringn(line.x + 1, line.y, label, line.width.saturating_sub(1) as usize, style);
+        }
+    }
+
+    fn draw_settings(&self, buf: &mut Buffer, index: usize) {
+        let count = Setting::ALL.len() as u16;
+        // Pod seznamem je prázdný řádek a vysvětlivka k vybranému nastavení.
+        let (w, h) = (62.min(self.area.width), (count + 4).min(self.area.height));
+        let area = Rect::new(self.area.x + (self.area.width - w) / 2, self.area.y + (self.area.height - h) / 2, w, h);
+        self.draw_box(buf, area, "Nastavení", "↑ ↓ výběr   Enter přepne   Esc zavře");
+        let inner = area.inner(Margin::new(1, 1));
+        let room = inner.width.saturating_sub(2) as usize;
+        let dim = Style::new().fg(Color::DarkGray);
+        let explained = inner.height >= count + 2;
+        let rows = if explained { count } else { inner.height };
+        let first = (index + 1).saturating_sub(rows as usize);
+        let widest = Setting::ALL.iter().map(|s| s.label().width()).max().unwrap_or(0);
+        for (row, (i, setting)) in Setting::ALL.into_iter().enumerate().skip(first).take(rows as usize).enumerate() {
+            let line = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
+            let label = setting.label();
+            let text = format!("{label}{}   {}", " ".repeat(widest - label.width()), setting.value(self.setting(setting)));
+            let end = buf.set_stringn(line.x + 1, line.y, shorten(&text, room), room, Style::default()).0;
+            let shortcut = setting.shortcut().map(|c| format!("klávesa {c}")).unwrap_or_default();
+            let x = line.right().saturating_sub(shortcut.width() as u16 + 1);
+            if x > end {
+                buf.set_string(x, line.y, shortcut, dim);
+            }
+            if i == index {
+                buf.set_style(line, Style::new().fg(Color::Reset).add_modifier(Modifier::REVERSED));
+            }
+        }
+        if explained {
+            let output = player::video_output(self.video_protocol());
+            let hint = match Setting::ALL[index] {
+                Setting::Images => "Bez nich zůstanou na stránce jen jejich popisky.".into(),
+                Setting::Wide => "Kratší řádky se lépe čtou, delší využijí široký terminál.".into(),
+                Setting::Reader => "Z článku nechá jen text bez okolí stránky.".into(),
+                Setting::TextVideo if self.images.protocol_type() == ProtocolType::Halfblocks => {
+                    format!("mpv {output}. Tento terminál nic lepšího neumí.")
+                }
+                Setting::TextVideo if self.text_video => format!("mpv {output}. Hrubší obraz, ale funguje všude."),
+                Setting::TextVideo => format!("mpv {output}. Když video nejde, přepni na znaky."),
+            };
+            buf.set_stringn(inner.x + 1, inner.bottom() - 1, shorten(&hint, room), room, dim);
         }
     }
 }

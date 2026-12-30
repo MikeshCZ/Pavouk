@@ -42,6 +42,7 @@ Kliknutím se obrázek zvětší.
 - videa z YouTube přes `mpv` a `yt-dlp`, na jejich stránce i vložená jinde
 - režim čtení, který z článku nechá jen text bez okolí stránky
 - načtení stránky i s JavaScriptem přes headless Firefox
+- nabídka nastavení, která si volby pamatuje i po dalším spuštění
 - výpis stránky do prostého textu (`--dump`)
 
 ## Podporované systémy
@@ -183,10 +184,26 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`.
 | `b` / `B` | přidat či odebrat záložku / seznam záložek |
 | `i` | zapnout nebo vypnout obrázky |
 | `w` | přepnout šířku textu |
+| `S` | nastavení |
 | `C` `C` | smazat všechny uložené cookies (druhý stisk potvrzuje) |
 | `q`, `Ctrl+C` | konec |
 
 Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Option a v Terminálu s Fn.
+
+### Nastavení
+
+Klávesa `S` otevře nabídku hlavních nastavení. Šipkami vybereš řádek, `Enter` nebo mezerník ho přepne a `Esc` nabídku zavře.
+
+| Nastavení | Výchozí | Druhá možnost | Klávesa na stránce |
+| --- | --- | --- | --- |
+| Obrázky | zapnuté | vypnuté | `i` |
+| Šířka textu | nejvýš 100 znaků | celé okno | `w` |
+| Režim čtení | vypnutý | zapnutý | `R` |
+| Video v terminálu | automaticky | jen ze znaků | |
+
+Změna v nabídce platí hned a zůstane i po dalším spuštění. Klávesy `i`, `w` a `R` přepínají jen do ukončení programu.
+
+Když se video nezobrazí nebo je obraz rozbitý, přepni **Video v terminálu** na „jen ze znaků“. `mpv` se pak spustí s `--vo=tct`, což funguje v každém terminálu, a zvuk se přehraje bez okna. Automaticky se výstup volí podle terminálu: `--vo=kitty,tct`, `--vo=sixel,tct`, nebo jen `--vo=tct`.
 
 ### Zvuk, video a PDF
 
@@ -203,6 +220,7 @@ PDF z webu Pavouk nejdřív stáhne, nejvýš 200 MB, a použije při tom svoje 
 | | Linux | macOS |
 | --- | --- | --- |
 | Záložky a cookies | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` |
+| Nastavení | `~/.config/pavouk/settings.json` | `~/Library/Application Support/pavouk/settings.json` |
 | Dočasný profil Firefoxu, stažená PDF a ukázky | `~/.cache/pavouk` | `~/Library/Caches/pavouk` |
 
 ## Omezení
@@ -241,6 +259,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/images.rs` | stahování a příprava obrázků |
 | `src/js.rs` | načítání přes headless Firefox (WebDriver BiDi) |
 | `src/cookies.rs` | trvalé cookies |
+| `src/settings.rs` | trvalá nastavení z nabídky |
 | `tests/cli.rs` | testy programu z příkazové řádky |
 | `build.rs` | seznam licencí použitých knihoven pro `--license` |
 | `licenses/` | texty licencí, které knihovny samy nepřikládají |

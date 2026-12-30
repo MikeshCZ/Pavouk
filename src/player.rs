@@ -186,6 +186,15 @@ fn file_name(url: &Url) -> String {
     format!("{}.pdf", if stem.is_empty() { "dokument" } else { stem })
 }
 
+/// Čím má `mpv` kreslit obraz. Co neumí, to přeskočí. Kreslení ze znaků funguje všude.
+pub fn video_output(protocol: ProtocolType) -> &'static str {
+    match protocol {
+        ProtocolType::Kitty => "--vo=kitty,tct",
+        ProtocolType::Sixel | ProtocolType::Iterm2 => "--vo=sixel,tct",
+        ProtocolType::Halfblocks => "--vo=tct",
+    }
+}
+
 /// Program, který daný obsah ukáže přímo v terminálu.
 fn program(kind: Media) -> &'static str {
     if kind == Media::Document { "tdf" } else { "mpv" }
@@ -277,14 +286,8 @@ fn arguments(playback: &Playback, window: Option<Window>) -> Vec<OsString> {
             vec!["--no-video".into(), "--force-window=no".into(), "--term-osd-bar=yes".into()]
         }
         Media::Video | Media::Audio => {
-            // Co mpv neumí, to přeskočí. Kreslení ze znaků funguje všude.
-            let output = match playback.protocol {
-                ProtocolType::Kitty => "--vo=kitty,tct",
-                ProtocolType::Sixel | ProtocolType::Iterm2 => "--vo=sixel,tct",
-                ProtocolType::Halfblocks => "--vo=tct",
-            };
             let colors = if truecolor() { "--vo-tct-256=no" } else { "--vo-tct-256=yes" };
-            let mut arguments = vec![output.into(), colors.into(), "--really-quiet".into()];
+            let mut arguments = vec![video_output(playback.protocol).into(), colors.into(), "--really-quiet".into()];
             arguments.extend(window.iter().flat_map(Window::arguments));
             if playback.kind == Media::Audio {
                 arguments.extend(window.iter().flat_map(Window::spectrum));
@@ -338,6 +341,12 @@ mod tests {
     #[test]
     fn documents_need_real_graphics() {
         assert!(!available(Media::Document, ProtocolType::Halfblocks));
+    }
+
+    #[test]
+    fn video_falls_back_to_characters() {
+        let output = [ProtocolType::Kitty, ProtocolType::Sixel, ProtocolType::Iterm2, ProtocolType::Halfblocks].map(video_output);
+        assert_eq!(output, ["--vo=kitty,tct", "--vo=sixel,tct", "--vo=sixel,tct", "--vo=tct"]);
     }
 
     #[test]
