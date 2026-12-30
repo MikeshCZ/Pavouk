@@ -27,6 +27,19 @@ Textový prohlížeč webu do terminálu. Je napsaný v Rustu nad knihovnou [Rat
 
 ## Instalace
 
+### Homebrew
+
+Na macOS i Linuxu (x86_64 i ARM) jde Pavouk nainstalovat přes [Homebrew](https://brew.sh) z [vlastního tapu](https://github.com/MikeshCZ/homebrew-tap):
+
+```sh
+brew tap MikeshCZ/tap
+brew install pavouk
+```
+
+Když Homebrew odmítne instalovat z neověřeného tapu, povol ho příkazem `brew trust MikeshCZ/tap` a instalaci zopakuj.
+
+Novou verzi nainstaluješ přes `brew update` a `brew upgrade pavouk`. Na Linuxu je potřeba glibc 2.35 nebo novější, OpenSSL si Homebrew doinstaluje sám.
+
 ### Hotový program
 
 Archivy pro Linux a macOS (x86_64 i ARM) jsou ve [vydáních na GitHubu](https://github.com/MikeshCZ/Pavouk/releases). Rozbal je a soubor `pavouk` přesuň do složky, která je v `PATH`, například `~/.local/bin`. Na Linuxu je potřeba OpenSSL 3 a glibc 2.35 nebo novější.
@@ -64,7 +77,7 @@ Pavouk funguje i bez nich. Stačí je nainstalovat, najde si je sám.
 | [Firefox](https://www.mozilla.org/firefox/) | stránky, které potřebují JavaScript (klávesa `J`) | klávesa `J` nefunguje |
 
 ```sh
-brew install mpv yt-dlp deno tdf             # macOS s Homebrew
+brew install mpv yt-dlp deno tdf             # Homebrew na macOS i Linuxu
 sudo pacman -S mpv yt-dlp deno tdf firefox   # Arch Linux a odvozené distribuce
 sudo apt install mpv                         # Debian a Ubuntu
 ```
