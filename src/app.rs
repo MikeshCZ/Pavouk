@@ -127,7 +127,11 @@ fn license() -> String {
 
 /// README zabalené v programu. Soubory z repozitáře nahradí jejich zabalené podoby.
 fn readme() -> String {
-    let text = include_str!("../README.md")
+    let text = include_str!("../README.md");
+    // Snímky obrazovky v programu nejsou a kdo čte README tady, vidí Pavouka na vlastní oči.
+    let (before, rest) = text.split_once("## Ukázky\n").unwrap_or((text, ""));
+    let after = rest.find("\n## ").map_or("", |at| &rest[at + 1..]);
+    let text = format!("{before}{after}")
         .replace("assets/logo-8bit-napis.png", "about:napis")
         .replace("](LICENSE)", "](about:license)");
     let mut html = String::from("<title>README</title>");
@@ -1835,7 +1839,8 @@ mod tests {
             assert!(href.starts_with("https://") || known, "{href}");
         }
         let html = readme();
-        assert!(html.contains("about:napis") && !html.contains("assets/logo"));
+        assert!(html.contains("about:napis") && !html.contains("assets/"));
+        assert!(html.contains("<h2>Funkce</h2>") && !html.contains("<h2>Ukázky</h2>"));
     }
 
     #[test]

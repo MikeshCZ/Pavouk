@@ -6,6 +6,33 @@
 
 Textový prohlížeč webu do terminálu. Je napsaný v Rustu nad knihovnou [Ratatui](https://ratatui.rs) a HTML vykresluje sám, bez CSS a JavaScriptu.
 
+## Ukázky
+
+Kliknutím se obrázek zvětší.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="assets/screen-01.webp"><img src="assets/screen-01.webp" alt="Úvodní obrazovka s hledáním a seznamem záložek"></a><br>
+      Úvodní obrazovka se záložkami
+    </td>
+    <td width="50%" align="center">
+      <a href="assets/screen-02.webp"><img src="assets/screen-02.webp" alt="Článek v režimu čtení s nadpisy a obrázkem"></a><br>
+      Režim čtení
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="assets/screen-03.webp"><img src="assets/screen-03.webp" alt="Okno se zvukem a sloupci hlasitosti uprostřed stránky"></a><br>
+      Přehrávač zvuku
+    </td>
+    <td width="50%" align="center">
+      <a href="assets/screen-04.webp"><img src="assets/screen-04.webp" alt="Okno s videem z YouTube uprostřed stránky"></a><br>
+      Přehrávač videa, umí i YouTube
+    </td>
+  </tr>
+</table>
+
 ## Funkce
 
 - panely, historie, záložky a hledání na stránce
