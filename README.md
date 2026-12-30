@@ -179,18 +179,6 @@ cargo clippy --all-targets
 
 Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release. Vyžadují rozšíření rust-analyzer a CodeLLDB.
 
-### Vydání nové verze
-
-1. Zvyš `version` v `Cargo.toml`, spusť `cargo check`, aby se upravil i `Cargo.lock`, a změnu commitni.
-2. Označ ji stejným číslem a označení odešli:
-
-```sh
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-GitHub Actions pak program otestují, sestaví archivy pro všechny systémy a zveřejní je jako nové vydání. Když se označení neshoduje s verzí v `Cargo.toml`, vydání se zastaví. Sestavení nanečisto spustíš ručně na záložce Actions, nic se při něm nezveřejní.
-
 ### Soubory
 
 | Soubor | Obsah |
