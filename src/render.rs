@@ -11,7 +11,7 @@ use url::Url;
 
 use crate::images::{Known, Sizes, too_small};
 use crate::net::has_pdf_extension;
-use crate::page::{Kind, Page, attr, clean, is_hidden, tag};
+use crate::page::{Kind, Page, attr, clean, is_hidden, tag, text_of};
 use crate::reader::Article;
 use crate::youtube;
 
@@ -242,6 +242,20 @@ impl Out {
                 _ => self.put_char(c, ctx.style, ctx.item),
             }
         }
+    }
+
+    /// Text u pravého okraje současného řádku. Když se tam nevejde, pokračuje na dalším.
+    fn right(&mut self, text: &str, ctx: Ctx) {
+        self.flush_word();
+        self.space = None;
+        if !self.cur.is_empty() && self.cur_w + 1 + text.width() > self.avail() {
+            self.commit();
+        }
+        let gap = self.avail().saturating_sub(self.cur_w + text.width());
+        push_str(&mut self.cur, &" ".repeat(gap), Style::default(), None);
+        self.cur_w += gap;
+        self.literal(text, ctx);
+        self.flush_word();
     }
 
     /// Text, ve kterém se mezery zachovají a neláme se v nich.
@@ -508,6 +522,11 @@ impl<'a> Renderer<'a> {
             "mark" => self.children(node, Ctx { style: ctx.style.fg(Color::Yellow), ..ctx }),
             "code" | "kbd" | "samp" | "tt" if !ctx.pre => {
                 self.children(node, Ctx { style: ctx.style.fg(Color::Green), ..ctx })
+            }
+            // Vlastní značka domovské stránky, z webu se vypíše jako běžný text.
+            "x-right" if self.page.url.scheme() == "about" => {
+                let style = Style::new().fg(Color::DarkGray).add_modifier(Modifier::ITALIC);
+                self.out.right(&text_of(node), Ctx { style, ..ctx });
             }
             "br" => self.out.newline(),
             "a" => self.link(node, ctx),

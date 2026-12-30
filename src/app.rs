@@ -436,12 +436,13 @@ fn shares_memory(picker: &Picker) -> bool {
 fn internal_page(url: Url, bookmarks: &Bookmarks) -> Option<Page> {
     let html = match url.path() {
         "home" => format!(
-            "<title>Pavouk</title><img src='about:logo' width=180 alt=''><h1>Pavouk</h1>
+            "<title>Pavouk</title><img src='about:logo' width=180 alt=''><h1>Pavouk <x-right>v{}</x-right></h1>
             <form action='https://html.duckduckgo.com/html/'><input name=q size=40 placeholder='Hledat na webu'>
             <input type=submit value=Hledat></form>
             <p><b>:</b> adresa &nbsp; <b>f</b> výběr odkazu &nbsp; <b>/</b> hledání na stránce &nbsp;
             <b>q</b> konec &nbsp; <a href='about:help'>Nápověda (?)</a></p>
             <fieldset><legend>Záložky</legend>{}</fieldset>",
+            env!("CARGO_PKG_VERSION"),
             bookmarks.html()
         ),
         "bookmarks" => format!("<title>Záložky</title><fieldset><legend>Záložky</legend>{}</fieldset>", bookmarks.html()),
@@ -1807,6 +1808,21 @@ mod tests {
     }
 
     #[test]
+    fn home_shows_version_on_the_right() {
+        let page = internal_page(about("home").url, &Bookmarks { path: None, list: Vec::new() }).unwrap();
+        let version = concat!("v", env!("CARGO_PKG_VERSION"));
+        let layout = render(&page, 60, None, true, None);
+        let line = layout.lines.iter().find(|l| line_text(l).starts_with("Pavouk")).unwrap();
+        assert_eq!(line_text(line), format!("Pavouk{version:>54}"));
+        assert!(line.last().unwrap().style.add_modifier.contains(ratatui::style::Modifier::ITALIC));
+
+        // V úzkém okně se verze přesune pod nadpis.
+        let layout = render(&page, 10, None, true, None);
+        let lines: Vec<_> = layout.lines.iter().map(|l| line_text(l).trim().to_string()).collect();
+        assert!(lines.windows(2).any(|w| w == ["Pavouk", version]), "{lines:?}");
+    }
+
+    #[test]
     fn readme_is_self_contained() {
         let page = internal_page(about("readme").url, &Bookmarks { path: None, list: Vec::new() }).unwrap();
         let layout = render(&page, 100, None, true, None);
@@ -1828,8 +1844,10 @@ mod tests {
         let page = internal_page(about("style").url, &Bookmarks { path: None, list: Vec::new() }).unwrap();
         let items = render(&page, 80, None, true, None).items;
         let samples: Vec<_> = items.iter().filter_map(|i| if let Item::Media { src, .. } = i { Some(src) } else { None }).collect();
-        assert_eq!(samples.len(), 3);
-        assert!(samples.iter().all(|s| player::sample(s.strip_prefix("about:").unwrap()).is_some()));
+        let (internal, web): (Vec<_>, Vec<_>) = samples.into_iter().partition(|s| s.starts_with("about:"));
+        assert_eq!(internal.len(), 3);
+        assert!(internal.iter().all(|s| player::sample(s.strip_prefix("about:").unwrap()).is_some()));
+        assert_eq!(web, ["https://www.youtube.com/watch?v=Vq2Ndje2YJo"]);
     }
 
     #[test]
