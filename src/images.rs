@@ -40,6 +40,23 @@ pub enum Known {
     Ready(u32, u32),
 }
 
+/// Jak se mají obrázky ukazovat. Pořadí odpovídá možnostem v nastavení.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Show {
+    /// Tak dobře, jak terminál umí.
+    Best,
+    /// Složené ze znaků i tam, kde terminál umí víc.
+    Text,
+    Nothing,
+}
+
+impl Show {
+    pub const ALL: [Self; 3] = [Self::Best, Self::Text, Self::Nothing];
+}
+
+/// Podoba obrázku pro terminál: velikost ve znacích a jestli je ze znaků i složený.
+type Form = ((u16, u16), bool);
+
 /// Co potřebuje vědět vykreslování stránky.
 pub struct Sizes<'a> {
     /// Rozměry znaku v bodech.
@@ -72,8 +89,8 @@ pub fn too_small(w: Option<u32>, h: Option<u32>) -> bool {
 struct Picture {
     natural: (u32, u32),
     data: Arc<DynamicImage>,
-    /// Připravené podoby podle velikosti ve znacích. `None` se právě připravuje nebo selhala.
-    encoded: HashMap<(u16, u16), Option<SlicedProtocol>>,
+    /// Připravené podoby. `None` se právě připravuje nebo selhala.
+    encoded: HashMap<Form, Option<SlicedProtocol>>,
     used: Cell<u64>,
 }
 
@@ -99,13 +116,13 @@ struct Fetch {
 
 struct Encode {
     url: Url,
-    size: (u16, u16),
+    form: Form,
     data: Arc<DynamicImage>,
 }
 
 enum Done {
     Fetched(Url, Option<((u32, u32), DynamicImage)>),
-    Encoded(Url, (u16, u16), Option<Box<SlicedProtocol>>),
+    Encoded(Url, Form, Option<Box<SlicedProtocol>>),
 }
 
 pub struct Store {
@@ -120,7 +137,7 @@ pub struct Store {
     waiting: usize,
     /// Zvýší se, když se změní něco, co ovlivňuje rozvržení.
     pub version: u64,
-    pub enabled: bool,
+    pub show: Show,
 }
 
 impl Store {
@@ -149,14 +166,17 @@ impl Store {
                 }
             });
         }
-        let worker = picker.clone();
+        let (best, mut text) = (picker.clone(), picker.clone());
+        text.set_protocol_type(ProtocolType::Halfblocks);
         std::thread::spawn(move || {
             for job in encode_rx {
-                let size = Size::new(job.size.0, job.size.1);
+                let ((width, height), as_text) = job.form;
+                let size = Size::new(width, height);
+                let worker = if as_text { &text } else { &best };
                 let resize = Resize::Fit(Some(FilterType::Triangle));
                 let ready =
-                    guard(|| SlicedProtocol::new_with_resize(&worker, (*job.data).clone(), size, resize).ok());
-                let _ = done_tx.send(Done::Encoded(job.url, job.size, ready.map(Box::new)));
+                    guard(|| SlicedProtocol::new_with_resize(worker, (*job.data).clone(), size, resize).ok());
+                let _ = done_tx.send(Done::Encoded(job.url, job.form, ready.map(Box::new)));
             }
         });
         Self {
@@ -169,10 +189,11 @@ impl Store {
             requested: 0,
             waiting: 0,
             version: 0,
-            enabled: true,
+            show: Show::Best,
         }
     }
 
+    /// Co terminál umí nejlepšího, bez ohledu na `show`.
     pub fn protocol_type(&self) -> ProtocolType {
         self.picker.protocol_type()
     }
@@ -251,14 +272,15 @@ impl Store {
 
     /// Obrázek připravený k vykreslení. Pokud ještě není, zařídí jeho přípravu.
     pub fn protocol(&mut self, url: &Url, size: (u16, u16)) -> Option<&SlicedProtocol> {
+        let form = (size, self.show == Show::Text);
         let Some(Entry::Ready(p)) = self.entries.get_mut(url) else { return None };
-        if let hash_map::Entry::Vacant(slot) = p.encoded.entry(size) {
+        if let hash_map::Entry::Vacant(slot) = p.encoded.entry(form) {
             slot.insert(None);
-            if self.encode.send(Encode { url: url.clone(), size, data: p.data.clone() }).is_ok() {
+            if self.encode.send(Encode { url: url.clone(), form, data: p.data.clone() }).is_ok() {
                 self.waiting += 1;
             }
         }
-        p.encoded.get(&size)?.as_ref()
+        p.encoded.get(&form)?.as_ref()
     }
 
     pub fn busy(&self) -> bool {
@@ -279,9 +301,9 @@ impl Store {
                 Done::Fetched(url, None) => {
                     self.entries.insert(url, Entry::Failed);
                 }
-                Done::Encoded(url, size, ready) => {
+                Done::Encoded(url, form, ready) => {
                     if let Some(Entry::Ready(p)) = self.entries.get_mut(&url) {
-                        p.encoded.insert(size, ready.map(|r| *r));
+                        p.encoded.insert(form, ready.map(|r| *r));
                     }
                 }
             }
@@ -396,6 +418,29 @@ mod tests {
         ]
         .concat();
         assert_eq!(decode(&chunk(b"RIFF", &body), 400).unwrap().0, (w, h));
+    }
+
+    #[test]
+    fn composes_from_characters_on_request() {
+        let mut picker = Picker::halfblocks();
+        picker.set_protocol_type(ProtocolType::Sixel);
+        let mut store = Store::new(picker, net::agent());
+        let url = Url::parse("about:zkouska").unwrap();
+        let data = Arc::new(DynamicImage::new_rgb8(100, 100));
+        let picture = Picture { natural: (100, 100), data, encoded: HashMap::new(), used: Cell::new(0) };
+        store.entries.insert(url.clone(), Entry::Ready(picture));
+        let mut text = |show| {
+            store.show = show;
+            for _ in 0..500 {
+                store.collect();
+                if let Some(ready) = store.protocol(&url, (10, 5)) {
+                    return matches!(ready, SlicedProtocol::Halfblocks(_));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            panic!("obrázek se nepřipravil");
+        };
+        assert_eq!([Show::Best, Show::Text, Show::Best].map(&mut text), [false, true, false]);
     }
 
     #[test]

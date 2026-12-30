@@ -235,9 +235,9 @@ pub fn play(playback: &Playback) -> Result<(), String> {
         // U mpv znamená 4 ukončení signálem, tedy třeba Ctrl+C.
         Some(0 | 4) | None => Ok(()),
         Some(_) if playback.youtube => {
-            Err(format!("Video není dostupné, nebo je {YT_DLP} zastaralý. Klávesa o zkusí výchozí aplikaci"))
+            Err(format!("Video není dostupné, nebo je {YT_DLP} zastaralý. Klávesy gx zkusí výchozí aplikaci"))
         }
-        Some(_) => Err(format!("{name} soubor nedokáže otevřít, klávesa o zkusí výchozí aplikaci")),
+        Some(_) => Err(format!("{name} soubor nedokáže otevřít, klávesy gx zkusí výchozí aplikaci")),
     }
 }
 

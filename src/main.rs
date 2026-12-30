@@ -1,4 +1,5 @@
 mod app;
+mod clipboard;
 mod cookies;
 mod images;
 mod js;

@@ -26,8 +26,9 @@ use ratatui_image::sliced::{SignedPosition, SlicedImage};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use url::Url;
 
+use crate::clipboard;
 use crate::cookies::{self, Cookies};
-use crate::images::{self, Sizes, Store};
+use crate::images::{self, Show, Sizes, Store};
 use crate::js;
 use crate::net::{self, Request, Response, escape};
 use crate::page::{Kind, Page, clean};
@@ -56,35 +57,38 @@ const OPENER: &str = if cfg!(target_os = "macos") { "open" } else { "xdg-open" }
 const HELP: &str = "<title>Nápověda</title><h1>Nápověda</h1>
 <table><tr><th>Klávesa<th>Akce
 <tr><td>?, F1<td>tato nápověda
-<tr><td>: nebo Ctrl+L<td>zadat adresu nebo výraz, který se vyhledá přes DuckDuckGo
+<tr><td>o, :, Ctrl+L<td>zadat adresu nebo výraz, který se vyhledá přes DuckDuckGo
 <tr><td>e<td>upravit současnou adresu
 <tr><td>j k, šipky, kolečko<td>posun po řádcích
-<tr><td>mezerník, PgDn, PgUp, d u<td>posun po stránkách a půlstránkách
-<tr><td>g G, Home, End<td>začátek a konec stránky
+<tr><td>mezerník, PgDn, PgUp, Ctrl+F, Ctrl+B<td>posun po stránkách
+<tr><td>d u, Ctrl+D, Ctrl+U<td>posun po půlstránkách
+<tr><td>gg G, Home, End<td>začátek a konec stránky
 <tr><td>m<td>přeskočit na hlavní obsah
-<tr><td>R<td>režim čtení: jen článek bez okolí stránky, platí i pro další stránky
+<tr><td>zr<td>režim čtení: jen článek bez okolí stránky, platí i pro další stránky
 <tr><td>Tab, Shift+Tab<td>další a předchozí odkaz nebo pole
 <tr><td>Enter, kliknutí<td>otevřít odkaz, upravit pole, stisknout tlačítko, přehrát zvuk nebo video
+<tr><td>i<td>psát do vybraného textového pole, jinak do prvního na stránce
 <tr><td>f<td>očíslovat odkazy na obrazovce a vybrat číslem
-<tr><td>t, Ctrl+T<td>nový panel
+<tr><td>O, t, Ctrl+T<td>nový panel
 <tr><td>F, T, prostřední tlačítko<td>otevřít odkaz v novém panelu na pozadí (F číslem, T vybraný)
-<tr><td>, .<td>předchozí a další panel (také Ctrl+PgUp a PgDn, Alt+číslo, myš)
+<tr><td>gT gt, čárka a tečka<td>předchozí a další panel (také Ctrl+PgUp a PgDn, Alt+číslo, myš)
 <tr><td>x, Ctrl+W<td>zavřít panel
 <tr><td>X<td>vrátit zavřený panel
 <tr><td>s<td>odeslat formulář s vybraným polem
-<tr><td>h l, Backspace, ← →<td>zpět a vpřed
+<tr><td>H L, h l, ← →, Backspace<td>zpět a vpřed
 <tr><td>r<td>načíst znovu
 <tr><td>J<td>načíst stránku přes Firefox i s JavaScriptem
-<tr><td>i<td>zapnout nebo vypnout obrázky
+<tr><td>zi<td>obrázky zapnuté, složené ze znaků, nebo vypnuté
 <tr><td>/ n N<td>hledat na stránce, další a předchozí výskyt
 <tr><td>b B<td>přidat či odebrat záložku, seznam záložek
-<tr><td>H<td>domovská stránka
+<tr><td>gh<td>domovská stránka
 <tr><td>S<td>nastavení, která na rozdíl od kláves platí i po dalším spuštění
-<tr><td>o<td>otevřít odkaz, zvuk, video, PDF nebo celou stránku ve výchozí aplikaci
+<tr><td>yy<td>zkopírovat adresu stránky do schránky
+<tr><td>gx<td>otevřít odkaz, zvuk, video, PDF nebo celou stránku ve výchozí aplikaci
 <tr><td>C C<td>smazat všechny uložené cookies (druhý stisk potvrzuje)
-<tr><td>w<td>přepnout šířku textu
+<tr><td>zw<td>přepnout šířku textu
 <tr><td>Esc<td>zrušit načítání nebo výběr
-<tr><td>q, Ctrl+C<td>konec
+<tr><td>q, :q, Ctrl+C<td>konec
 </table><p>Další stránky: <a href='about:readme'>README</a>, <a href='about:style'>ukázka stylů a prvků</a>,
 <a href='about:license'>licence</a></p><p>Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Option a v Terminálu s Fn.</p>";
 
@@ -235,7 +239,7 @@ fn same_place(old: &Layout, scroll: usize, new: &Layout) -> usize {
 fn lay_out(page: &Page, width: usize, images: &Store, article: Option<&Article>) -> Layout {
     let lookup = |url: &Url| images.known(url);
     let sizes = Sizes { font: images.font(), lookup: &lookup };
-    render(page, width, images.enabled.then_some(&sizes), true, article)
+    render(page, width, (images.show != Show::Nothing).then_some(&sizes), true, article)
 }
 
 /// Co se má stát se současnou stránkou, až dorazí nová.
@@ -301,6 +305,8 @@ impl Tab {
 #[derive(Clone, Copy, PartialEq)]
 enum PromptKind {
     Address,
+    /// Adresa zadaná po dvojtečce. Na rozdíl od ostatních rozumí i `q`.
+    Command,
     NewTab,
     Search,
     Field(usize),
@@ -314,6 +320,8 @@ struct Prompt {
 
 enum Mode {
     Normal,
+    /// Čeká se na druhou klávesu zkratky, která začíná tímto písmenem.
+    Prefix(char),
     Prompt(Prompt),
     Hints { typed: String, new_tab: bool },
     Select { field: usize, index: usize },
@@ -449,8 +457,8 @@ fn internal_page(url: Url, bookmarks: &Bookmarks) -> Option<Page> {
             "<title>Pavouk</title><img src='about:logo' width=180 alt=''><h1>Pavouk <x-right>v{}</x-right></h1>
             <form action='https://html.duckduckgo.com/html/'><input name=q size=40 placeholder='Hledat na webu'>
             <input type=submit value=Hledat></form>
-            <p><b>:</b> adresa &nbsp; <b>f</b> odkazy &nbsp; <b>/</b> hledání &nbsp;
-            <b>S</b> nastavení &nbsp; <b>q</b> konec &nbsp; <a href='about:help'>Nápověda (?)</a></p>
+            <p><b>:</b> adresa &nbsp; <b>f</b> výběr odkazu &nbsp; <b>/</b> hledání na stránce &nbsp; <b>q</b> konec<br>
+            <b>g</b> přejít… &nbsp; <b>z</b> zobrazení… &nbsp; <b>S</b> nastavení &nbsp; <a href='about:help'>Nápověda (?)</a></p>
             <fieldset><legend>Záložky</legend>{}</fieldset>",
             env!("CARGO_PKG_VERSION"),
             bookmarks.html()
@@ -486,7 +494,8 @@ impl App {
         let agent = net::agent();
         let (settings, settings_warning) = Settings::load(dirs.as_ref().map(|d| d.config_dir().join("settings.json")));
         let mut images = Store::new(picker, agent.clone());
-        images.enabled = settings.get(Setting::Images);
+        images.show = Show::ALL[settings.get(Setting::Images)];
+        let on = |setting| settings.get(setting) == 1;
         let (cookies, cookies_warning) = Cookies::load(data("cookies.json"), &agent);
         let message = [bookmarks_warning, cookies_warning, settings_warning].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
         let mut app = Self {
@@ -507,9 +516,9 @@ impl App {
             rx,
             search: String::new(),
             bookmarks,
-            wide: settings.get(Setting::Wide),
-            reader: settings.get(Setting::Reader),
-            text_video: settings.get(Setting::TextVideo),
+            wide: on(Setting::Wide),
+            reader: on(Setting::Reader),
+            text_video: on(Setting::TextVideo),
             settings,
             area,
             tab_row: Rect::ZERO,
@@ -710,10 +719,10 @@ impl App {
     }
 
     fn show(&mut self, page: Page, nav: Nav) {
-        // Rozepsaná adresa, hledání a nastavení zůstanou; pole a čísla patřily k předchozí stránce.
+        // Rozepsaná adresa, hledání, zkratka a nastavení zůstanou; pole a čísla patřily k předchozí stránce.
         let keep = match &self.mode {
             Mode::Prompt(p) => !matches!(p.kind, PromptKind::Field(_)),
-            Mode::Settings { .. } => true,
+            Mode::Settings { .. } | Mode::Prefix(_) => true,
             Mode::Normal | Mode::Hints { .. } | Mode::Select { .. } => false,
         };
         if !keep {
@@ -776,7 +785,7 @@ impl App {
             // Web nesmí odkazovat do místních souborů ani vnitřních stránek.
             "file" if matches!(from, "file" | "about") => Ok(url),
             "about" if from == "about" => Ok(url),
-            "mailto" => Err("E-mailovou adresu otevřeš klávesou o".into()),
+            "mailto" => Err("E-mailovou adresu otevřeš klávesami gx".into()),
             other => Err(format!("Odkaz typu „{other}:“ neumím otevřít")),
         }
     }
@@ -897,22 +906,36 @@ impl App {
         }.into());
     }
 
-    fn setting(&self, setting: Setting) -> bool {
+    /// Pořadí právě platné možnosti.
+    fn choice(&self, setting: Setting) -> usize {
         match setting {
-            Setting::Images => self.images.enabled,
-            Setting::Wide => self.wide,
-            Setting::Reader => self.reader,
-            Setting::TextVideo => self.text_video,
+            Setting::Images => self.images.show as usize,
+            Setting::Wide => self.wide.into(),
+            Setting::Reader => self.reader.into(),
+            Setting::TextVideo => self.text_video.into(),
         }
     }
 
-    /// Přepne nastavení do ukončení programu. Trvale ho ukládá jen nabídka.
-    fn toggle(&mut self, setting: Setting) {
+    /// Terminál bez grafiky skládá obrázky i video ze znaků vždycky.
+    fn text_only(&self) -> bool {
+        self.images.protocol_type() == ProtocolType::Halfblocks
+    }
+
+    /// Přepne na další, nebo předchozí možnost do ukončení programu. Trvale ji ukládá jen nabídka.
+    fn step(&mut self, setting: Setting, forward: bool) {
         match setting {
             Setting::Images => {
-                self.images.enabled = !self.images.enabled;
+                let count = setting.count();
+                let next = |show: Show| Show::ALL[(show as usize + if forward { 1 } else { count - 1 }) % count];
+                let mut show = next(self.images.show);
+                // Bez grafiky by se proti zapnutým obrázkům nic nezměnilo.
+                if show == Show::Text && self.text_only() {
+                    show = next(show);
+                }
+                self.redraw |= !self.tab.view.layout.pictures.is_empty();
+                self.images.show = show;
                 self.images.version += 1;
-                self.message = Some(if self.images.enabled { "Obrázky zapnuté" } else { "Obrázky vypnuté" }.into());
+                self.message = Some(format!("Obrázky {}", setting.value(show as usize)));
                 self.fit();
             }
             Setting::Wide => {
@@ -933,7 +956,7 @@ impl App {
         if self.tab.view.look != look || self.tab.view.images != self.images.version {
             self.tab.view.relayout(look, &self.images);
         }
-        if self.images.enabled {
+        if self.images.show != Show::Nothing {
             self.images.request(&self.tab.view.layout.wanted, &self.tab.view.page.url);
         }
         self.clamp();
@@ -980,12 +1003,32 @@ impl App {
             (None, false) => (0..positions.len()).rev().find(|&i| positions[i].is_some_and(|(y, _)| y < bottom)),
         };
         if let Some(i) = next {
-            let line = positions[i].map_or(0, |p| p.0);
-            // Pole v rámečku má tři řádky a vidět musí být celé.
-            let last = if matches!(self.tab.view.layout.items[i], Item::Field(_)) { line + 2 } else { line };
-            self.tab.view.focus = Some(i);
-            self.reveal(last);
-            self.reveal(line);
+            self.focus(i);
+        }
+    }
+
+    /// Vybere prvek a posune stránku tak, aby byl vidět.
+    fn focus(&mut self, item: usize) {
+        let line = self.tab.view.layout.positions[item].map_or(0, |p| p.0);
+        // Pole v rámečku má tři řádky a vidět musí být celé.
+        let last = if matches!(self.tab.view.layout.items[item], Item::Field(_)) { line + 2 } else { line };
+        self.tab.view.focus = Some(item);
+        self.reveal(last);
+        self.reveal(line);
+    }
+
+    /// Začne psát do vybraného textového pole, jinak do prvního na stránce.
+    fn edit_field(&mut self) {
+        let View { page, layout, focus, .. } = &self.tab.view;
+        let editable = |&i: &usize| {
+            layout.positions[i].is_some() && matches!(layout.items[i], Item::Field(f) if page.fields[f].kind.is_text())
+        };
+        match focus.filter(editable).or_else(|| (0..layout.items.len()).find(editable)) {
+            Some(item) => {
+                self.focus(item);
+                self.activate();
+            }
+            None => self.message = Some("Na stránce není žádné textové pole".into()),
         }
     }
 
@@ -1065,6 +1108,14 @@ impl App {
         }
     }
 
+    fn copy_address(&mut self) {
+        self.message = Some(match clipboard::copy(self.tab.view.page.url.as_str()) {
+            Ok(true) => "Adresa zkopírována".into(),
+            Ok(false) => "Adresa poslána do schránky přes terminál, ne každý to ale umí".into(),
+            Err(e) => format!("Adresu se nepodařilo zkopírovat: {e}"),
+        });
+    }
+
     fn toggle_bookmark(&mut self) {
         let page = &self.tab.view.page;
         if page.url.scheme() == "about" {
@@ -1111,6 +1162,10 @@ impl App {
         }
         match &mut self.mode {
             Mode::Normal => self.key_normal(key, ctrl),
+            Mode::Prefix(first) => {
+                let first = *first;
+                self.key_prefix(first, key);
+            }
             Mode::Prompt(_) => self.key_prompt(key, ctrl),
             Mode::Hints { .. } => self.key_hints(key),
             Mode::Settings { index } => {
@@ -1147,6 +1202,8 @@ impl App {
         let page = self.height().saturating_sub(2).max(1) as isize;
         match key.code {
             KeyCode::Char('l') if ctrl => self.prompt(PromptKind::Address, ""),
+            KeyCode::Char('f') if ctrl => self.scroll(page),
+            KeyCode::Char('b') if ctrl => self.scroll(-page),
             KeyCode::Char('d') if ctrl => self.scroll(page / 2),
             KeyCode::Char('u') if ctrl => self.scroll(-page / 2),
             KeyCode::Char('t') if ctrl => self.prompt(PromptKind::NewTab, ""),
@@ -1164,7 +1221,8 @@ impl App {
             KeyCode::Char('u') => self.scroll(-page / 2),
             KeyCode::Char(' ') | KeyCode::PageDown => self.scroll(page),
             KeyCode::PageUp => self.scroll(-page),
-            KeyCode::Char('g') | KeyCode::Home => self.tab.view.scroll = 0,
+            KeyCode::Char(first @ ('g' | 'z' | 'y')) => self.mode = Mode::Prefix(first),
+            KeyCode::Home => self.tab.view.scroll = 0,
             KeyCode::Char('G') | KeyCode::End => {
                 self.tab.view.scroll = usize::MAX;
                 self.clamp();
@@ -1179,9 +1237,10 @@ impl App {
             KeyCode::Tab => self.move_focus(true),
             KeyCode::BackTab => self.move_focus(false),
             KeyCode::Enter => self.activate(),
-            KeyCode::Char('h') | KeyCode::Left | KeyCode::Backspace => self.history(true),
-            KeyCode::Char('l') | KeyCode::Right => self.history(false),
-            KeyCode::Char(':') => self.prompt(PromptKind::Address, ""),
+            KeyCode::Char('h' | 'H') | KeyCode::Left | KeyCode::Backspace => self.history(true),
+            KeyCode::Char('l' | 'L') | KeyCode::Right => self.history(false),
+            KeyCode::Char('o') => self.prompt(PromptKind::Address, ""),
+            KeyCode::Char(':') => self.prompt(PromptKind::Command, ""),
             KeyCode::Char('e') => {
                 let url = self.tab.view.page.url.to_string();
                 self.prompt(PromptKind::Address, &url);
@@ -1189,7 +1248,7 @@ impl App {
             KeyCode::Char('/') => self.prompt(PromptKind::Search, ""),
             KeyCode::Char('n') => self.find(true, false),
             KeyCode::Char('N') => self.find(false, false),
-            KeyCode::Char('t') => self.prompt(PromptKind::NewTab, ""),
+            KeyCode::Char('t' | 'O') => self.prompt(PromptKind::NewTab, ""),
             KeyCode::Char('x') => self.close_tab(),
             KeyCode::Char('X') => self.reopen_tab(),
             KeyCode::Char('.') => self.step_tab(true),
@@ -1221,15 +1280,11 @@ impl App {
                 self.message = Some("Stránka vznikla odesláním formuláře. Odeslat ho znovu? Potvrď dalším r".into());
             }
             KeyCode::Char('r') => self.navigate(self.tab.view.page.request.clone(), Nav::Replace),
-            KeyCode::Char('i') => self.toggle(Setting::Images),
+            KeyCode::Char('i') => self.edit_field(),
             KeyCode::Char('J') => self.load_with_js(),
             KeyCode::Char('b') => self.toggle_bookmark(),
             KeyCode::Char('B') => self.navigate(about("bookmarks"), Nav::Push),
-            KeyCode::Char('H') => self.navigate(about("home"), Nav::Push),
             KeyCode::Char('?') | KeyCode::F(1) => self.navigate(about("help"), Nav::Push),
-            KeyCode::Char('o') => self.open_external(),
-            KeyCode::Char('R') => self.toggle(Setting::Reader),
-            KeyCode::Char('w') => self.toggle(Setting::Wide),
             KeyCode::Char('S') => self.mode = Mode::Settings { index: 0 },
             KeyCode::Esc => {
                 if self.tab.loading.take().is_some() {
@@ -1239,6 +1294,27 @@ impl App {
                 self.search.clear();
             }
             _ => {}
+        }
+    }
+
+    /// Druhá klávesa zkratky. Cokoli jiného než písmeno ji zruší.
+    fn key_prefix(&mut self, first: char, key: KeyEvent) {
+        self.mode = Mode::Normal;
+        let KeyCode::Char(second) = key.code else { return };
+        if key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
+            return;
+        }
+        match (first, second) {
+            ('g', 'g') => self.tab.view.scroll = 0,
+            ('g', 't') => self.step_tab(true),
+            ('g', 'T') => self.step_tab(false),
+            ('g', 'h') => self.navigate(about("home"), Nav::Push),
+            ('g', 'x') => self.open_external(),
+            ('z', 'i') => self.step(Setting::Images, true),
+            ('z', 'w') => self.step(Setting::Wide, true),
+            ('z', 'r') => self.step(Setting::Reader, true),
+            ('y', 'y') => self.copy_address(),
+            _ => self.message = Some(format!("Zkratka {first}{second} tu není")),
         }
     }
 
@@ -1252,8 +1328,8 @@ impl App {
             KeyCode::End => last,
             KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right => {
                 let setting = Setting::ALL[index];
-                self.toggle(setting);
-                if let Err(e) = self.settings.set(setting, self.setting(setting)) {
+                self.step(setting, key.code != KeyCode::Left);
+                if let Err(e) = self.settings.set(setting, self.choice(setting)) {
                     self.message = Some(format!("Změna platí jen do ukončení, uložit ji nejde: {e}"));
                 }
                 index
@@ -1353,7 +1429,8 @@ impl App {
 
     fn confirm(&mut self, kind: PromptKind, text: String) {
         match kind {
-            PromptKind::Address => {
+            PromptKind::Command if text.trim() == "q" => self.quit = true,
+            PromptKind::Address | PromptKind::Command => {
                 if let Some(url) = net::parse_input(&text) {
                     self.navigate(Request::get(url), Nav::Push);
                 }
@@ -1381,6 +1458,13 @@ impl App {
     }
 
     fn mouse(&mut self, mouse: MouseEvent) {
+        if let Mode::Prefix(_) = self.mode {
+            // Samotný pohyb myši rozepsanou zkratku nezruší.
+            if matches!(mouse.kind, MouseEventKind::Moved) {
+                return;
+            }
+            self.mode = Mode::Normal;
+        }
         if !matches!(self.mode, Mode::Normal) {
             return;
         }
@@ -1538,7 +1622,7 @@ impl App {
 
     fn draw_pictures(&mut self, buf: &mut Buffer, left: u16) {
         // Čísla odkazů ani výběr by přes obrázek nebyly vidět, tak ho na chvíli nahradí popisek.
-        let show = matches!(self.mode, Mode::Normal | Mode::Prompt(_));
+        let show = matches!(self.mode, Mode::Normal | Mode::Prefix(_) | Mode::Prompt(_));
         let scroll = self.tab.view.scroll;
         let bottom = scroll + self.area.height as usize;
         for p in &self.tab.view.layout.pictures {
@@ -1608,7 +1692,7 @@ impl App {
         let width = area.width as usize;
         if let Mode::Prompt(p) = &self.mode {
             let label = match p.kind {
-                PromptKind::Address => "Adresa nebo hledání: ".to_string(),
+                PromptKind::Address | PromptKind::Command => "Adresa nebo hledání: ".to_string(),
                 PromptKind::NewTab => "Nový panel – adresa nebo hledání: ".to_string(),
                 PromptKind::Search => "/".to_string(),
                 PromptKind::Field(i) => {
@@ -1654,6 +1738,13 @@ impl App {
         let (text, style) = if let Mode::Hints { typed, new_tab } = &self.mode {
             let to = if *new_tab { " do nového panelu" } else { "" };
             (format!("Číslo odkazu{to}: {typed}"), Style::new().add_modifier(Modifier::BOLD))
+        } else if let Mode::Prefix(first) = self.mode {
+            let keys = match first {
+                'g' => "g začátek   t T panely   h domů   x výchozí aplikace",
+                'z' => "i obrázky   w šířka   r čtení",
+                _ => "y zkopírovat adresu stránky",
+            };
+            (format!("{first}:  {keys}"), Style::new().add_modifier(Modifier::BOLD))
         } else if let Some(l) = &self.tab.loading {
             let frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
             let tick = l.since.elapsed().as_millis() as usize / 80 % frames.len();
@@ -1666,8 +1757,8 @@ impl App {
                     let url = self.tab.view.page.resolve(href).map_or_else(|| clean(href), |u| u.to_string());
                     (url, Style::new().fg(Color::Blue))
                 }
-                Some(Item::Media { kind: Media::Document, .. }) => ("Enter otevře, o použije výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
-                Some(Item::Media { .. }) => ("Enter přehraje, o použije výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
+                Some(Item::Media { kind: Media::Document, .. }) => ("Enter otevře, gx použije výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
+                Some(Item::Media { .. }) => ("Enter přehraje, gx použije výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
                 Some(Item::Field(_)) => ("Enter upraví nebo stiskne, s odešle formulář".into(), dim),
                 None => (": adresa   f odkazy   / hledat   h zpět   ? nápověda   q konec".into(), dim),
             }
@@ -1715,9 +1806,9 @@ impl App {
         for (row, (i, setting)) in Setting::ALL.into_iter().enumerate().skip(first).take(rows as usize).enumerate() {
             let line = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
             let label = setting.label();
-            let text = format!("{label}{}   {}", " ".repeat(widest - label.width()), setting.value(self.setting(setting)));
+            let text = format!("{label}{}   {}", " ".repeat(widest - label.width()), setting.value(self.choice(setting)));
             let end = buf.set_stringn(line.x + 1, line.y, shorten(&text, room), room, Style::default()).0;
-            let shortcut = setting.shortcut().map(|c| format!("klávesa {c}")).unwrap_or_default();
+            let shortcut = setting.shortcut().map(|c| format!("klávesy {c}")).unwrap_or_default();
             let x = line.right().saturating_sub(shortcut.width() as u16 + 1);
             if x > end {
                 buf.set_string(x, line.y, shortcut, dim);
@@ -1729,10 +1820,16 @@ impl App {
         if explained {
             let output = player::video_output(self.video_protocol());
             let hint = match Setting::ALL[index] {
-                Setting::Images => "Bez nich zůstanou na stránce jen jejich popisky.".into(),
+                Setting::Images => match self.images.show {
+                    Show::Best if self.text_only() => "Tento terminál je umí jen ze znaků.",
+                    Show::Best => "Když se nezobrazují správně, přepni je na znaky.",
+                    Show::Text => "Hrubší obraz, ale funguje v každém terminálu.",
+                    Show::Nothing => "Na stránce zůstanou jen jejich popisky.",
+                }
+                .into(),
                 Setting::Wide => "Kratší řádky se lépe čtou, delší využijí široký terminál.".into(),
                 Setting::Reader => "Z článku nechá jen text bez okolí stránky.".into(),
-                Setting::TextVideo if self.images.protocol_type() == ProtocolType::Halfblocks => {
+                Setting::TextVideo if self.text_only() => {
                     format!("mpv {output}. Tento terminál nic lepšího neumí.")
                 }
                 Setting::TextVideo if self.text_video => format!("mpv {output}. Hrubší obraz, ale funguje všude."),

@@ -134,45 +134,47 @@ pavouk --version                         # číslo verze
 
 ### Ovládání
 
-Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`.
+Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vycházejí z vimu a prohlížečů s podobným ovládáním. U dvojic jako `gg` tiskneš klávesy po sobě, po první se dole ukážou možnosti a `Esc` ji zruší.
 
 **Pohyb po stránce**
 
 | Klávesa | Akce |
 | --- | --- |
 | `j` / `k`, `↓` / `↑`, kolečko myši | posun po řádcích |
-| mezerník nebo `PgDn` / `PgUp` | posun po stránkách |
-| `d` / `u` | posun po půlstránkách |
-| `g` / `G`, `Home` / `End` | začátek / konec stránky |
+| mezerník, `PgDn`, `Ctrl+F` / `PgUp`, `Ctrl+B` | posun po stránkách |
+| `d` / `u`, `Ctrl+D` / `Ctrl+U` | posun po půlstránkách |
+| `gg` / `G`, `Home` / `End` | začátek / konec stránky |
 | `m` | přeskočit na hlavní obsah |
-| `R` | režim čtení: jen článek bez okolí stránky, zůstává zapnutý i pro další stránky |
+| `zr` | režim čtení: jen článek bez okolí stránky, zůstává zapnutý i pro další stránky |
 | `/`, pak `n` / `N` | hledat na stránce, další / předchozí výskyt |
 
 **Adresy, odkazy a formuláře**
 
 | Klávesa | Akce |
 | --- | --- |
-| `:`, `Ctrl+L` | zadat adresu nebo výraz, který se vyhledá přes DuckDuckGo |
+| `o`, `:`, `Ctrl+L` | zadat adresu nebo výraz, který se vyhledá přes DuckDuckGo |
 | `e` | upravit současnou adresu |
 | `Tab` / `Shift+Tab` | další / předchozí odkaz nebo pole |
 | `Enter`, kliknutí | otevřít odkaz, upravit pole, stisknout tlačítko, přehrát zvuk nebo video |
+| `i` | psát do vybraného textového pole, jinak do prvního na stránce |
 | `f` | očíslovat odkazy na obrazovce a vybrat číslem |
 | `s` | odeslat formulář s vybraným polem |
-| `h` / `l`, `←` / `→`, `Backspace` (zpět) | zpět / vpřed |
-| `H` | domovská stránka |
+| `H` / `L`, `h` / `l`, `←` / `→`, `Backspace` (zpět) | zpět / vpřed |
+| `gh` | domovská stránka |
 | `r` | načíst znovu (výsledek formuláře až druhým stiskem) |
 | `J` | načíst stránku přes Firefox i s JavaScriptem |
-| `o` | otevřít odkaz, zvuk, video, PDF nebo celou stránku ve výchozí aplikaci |
+| `yy` | zkopírovat adresu stránky do schránky |
+| `gx` | otevřít odkaz, zvuk, video, PDF nebo celou stránku ve výchozí aplikaci |
 | `Esc` | zrušit načítání nebo výběr |
 
 **Panely**
 
 | Klávesa | Akce |
 | --- | --- |
-| `t`, `Ctrl+T` | nový panel |
+| `O`, `t`, `Ctrl+T` | nový panel |
 | `F` | otevřít odkaz podle čísla v novém panelu na pozadí |
 | `T`, prostřední tlačítko myši | otevřít vybraný odkaz / odkaz pod myší v novém panelu na pozadí |
-| `,` / `.`, `Ctrl+PgUp` / `Ctrl+PgDn` | předchozí / další panel |
+| `gT` / `gt`, `,` / `.`, `Ctrl+PgUp` / `Ctrl+PgDn` | předchozí / další panel |
 | `Alt+1` až `Alt+9`, kliknutí | přejít na panel |
 | `x`, `Ctrl+W` | zavřít panel |
 | `X` | vrátit zavřený panel |
@@ -182,26 +184,30 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`.
 | Klávesa | Akce |
 | --- | --- |
 | `b` / `B` | přidat či odebrat záložku / seznam záložek |
-| `i` | zapnout nebo vypnout obrázky |
-| `w` | přepnout šířku textu |
+| `zi` | obrázky zapnuté, složené ze znaků, nebo vypnuté |
+| `zw` | přepnout šířku textu |
 | `S` | nastavení |
 | `C` `C` | smazat všechny uložené cookies (druhý stisk potvrzuje) |
-| `q`, `Ctrl+C` | konec |
+| `q`, `:q`, `Ctrl+C` | konec |
+
+Kopírování přes `yy` používá na macOS `pbcopy`, na Linuxu `wl-copy`, `xclip` nebo `xsel`. Přes SSH, nebo když tyto programy chybí, o zkopírování požádá terminál (OSC 52). Ten to musí umět a mít povolené, v tmuxu je navíc potřeba `set -g set-clipboard on`.
 
 Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Option a v Terminálu s Fn.
 
 ### Nastavení
 
-Klávesa `S` otevře nabídku hlavních nastavení. Šipkami vybereš řádek, `Enter` nebo mezerník ho přepne a `Esc` nabídku zavře.
+Klávesa `S` otevře nabídku hlavních nastavení. Šipkami vybereš řádek, `Enter` nebo mezerník ho přepne na další možnost, `←` na předchozí a `Esc` nabídku zavře.
 
-| Nastavení | Výchozí | Druhá možnost | Klávesa na stránce |
+| Nastavení | Výchozí | Další možnosti | Klávesy na stránce |
 | --- | --- | --- | --- |
-| Obrázky | zapnuté | vypnuté | `i` |
-| Šířka textu | nejvýš 100 znaků | celé okno | `w` |
-| Režim čtení | vypnutý | zapnutý | `R` |
+| Obrázky | zapnuté | ze znaků, vypnuté | `zi` |
+| Šířka textu | nejvýš 100 znaků | celé okno | `zw` |
+| Režim čtení | vypnutý | zapnutý | `zr` |
 | Video v terminálu | automaticky | jen ze znaků | |
 
-Změna v nabídce platí hned a zůstane i po dalším spuštění. Klávesy `i`, `w` a `R` přepínají jen do ukončení programu.
+Změna v nabídce platí hned a zůstane i po dalším spuštění. Klávesy `zi`, `zw` a `zr` přepínají jen do ukončení programu.
+
+Obrázky „ze znaků“ jsou hrubší, ale fungují v každém terminálu. Hodí se, když se ty skutečné zobrazují špatně. V terminálu bez grafiky se ze znaků skládají vždycky, takže tam tahle možnost v nabídce není.
 
 Když se video nezobrazí nebo je obraz rozbitý, přepni **Video v terminálu** na „jen ze znaků“. `mpv` se pak spustí s `--vo=tct`, což funguje v každém terminálu, a zvuk se přehraje bez okna. Automaticky se výstup volí podle terminálu: `--vo=kitty,tct`, `--vo=sixel,tct`, nebo jen `--vo=tct`.
 
@@ -259,6 +265,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/images.rs` | stahování a příprava obrázků |
 | `src/js.rs` | načítání přes headless Firefox (WebDriver BiDi) |
 | `src/cookies.rs` | trvalé cookies |
+| `src/clipboard.rs` | kopírování do schránky |
 | `src/settings.rs` | trvalá nastavení z nabídky |
 | `tests/cli.rs` | testy programu z příkazové řádky |
 | `build.rs` | seznam licencí použitých knihoven pro `--license` |

@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use crate::cookies;
 
-/// Hlavní nastavení programu. Každé má dvě polohy.
+/// Hlavní nastavení programu. Každé má pár možností, označují se pořadím.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Setting {
     Images,
@@ -40,26 +40,32 @@ impl Setting {
         }
     }
 
-    /// Popis polohy přepínače.
-    pub fn value(self, on: bool) -> &'static str {
-        match (self, on) {
-            (Self::Images, true) => "zapnuté",
-            (Self::Images, false) => "vypnuté",
-            (Self::Wide, true) => "celé okno",
-            (Self::Wide, false) => "nejvýš 100 znaků",
-            (Self::Reader, true) => "zapnutý",
-            (Self::Reader, false) => "vypnutý",
-            (Self::TextVideo, true) => "jen ze znaků",
-            (Self::TextVideo, false) => "automaticky",
+    /// Možnosti v pořadí, v jakém se přepínají: hodnota v souboru a popis. První je výchozí.
+    fn choices(self) -> Vec<(Value, &'static str)> {
+        match self {
+            // Pořadí odpovídá `Show`.
+            Self::Images => vec![(true.into(), "zapnuté"), ("text".into(), "ze znaků"), (false.into(), "vypnuté")],
+            Self::Wide => vec![(false.into(), "nejvýš 100 znaků"), (true.into(), "celé okno")],
+            Self::Reader => vec![(false.into(), "vypnutý"), (true.into(), "zapnutý")],
+            Self::TextVideo => vec![(false.into(), "automaticky"), (true.into(), "jen ze znaků")],
         }
     }
 
-    /// Klávesa, která totéž přepne přímo na stránce.
-    pub fn shortcut(self) -> Option<char> {
+    pub fn count(self) -> usize {
+        self.choices().len()
+    }
+
+    /// Popis možnosti.
+    pub fn value(self, choice: usize) -> &'static str {
+        self.choices()[choice].1
+    }
+
+    /// Klávesy, které totéž přepnou přímo na stránce.
+    pub fn shortcut(self) -> Option<&'static str> {
         match self {
-            Self::Images => Some('i'),
-            Self::Wide => Some('w'),
-            Self::Reader => Some('R'),
+            Self::Images => Some("zi"),
+            Self::Wide => Some("zw"),
+            Self::Reader => Some("zr"),
             Self::TextVideo => None,
         }
     }
@@ -80,17 +86,19 @@ impl Settings {
         (Self { path, saved }, warning)
     }
 
-    pub fn get(&self, setting: Setting) -> bool {
-        self.saved.get(setting.key()).and_then(Value::as_bool).unwrap_or(setting == Setting::Images)
+    /// Uložená možnost. Místo neznámé hodnoty platí výchozí.
+    pub fn get(&self, setting: Setting) -> usize {
+        let saved = self.saved.get(setting.key());
+        setting.choices().iter().position(|(value, _)| Some(value) == saved).unwrap_or(0)
     }
 
-    /// Uloží jednu hodnotu. Mění čerstvě načtený soubor, takže změny jiných spuštěných Pavouků zachová.
-    pub fn set(&mut self, setting: Setting, on: bool) -> io::Result<()> {
+    /// Uloží jednu možnost. Mění čerstvě načtený soubor, takže změny jiných spuštěných Pavouků zachová.
+    pub fn set(&mut self, setting: Setting, choice: usize) -> io::Result<()> {
         let path = self.path.as_ref().ok_or_else(|| io::Error::other("neznámý domovský adresář"))?;
         let _lock = cookies::lock(path)?;
         // Vadný soubor se nepřepisuje, ať se dá zachránit.
         let mut saved = read(path)?;
-        saved.insert(setting.key().into(), on.into());
+        saved.insert(setting.key().into(), setting.choices()[choice].0.clone());
         cookies::replace(path, &serde_json::to_vec_pretty(&saved)?)?;
         self.saved = saved;
         Ok(())
@@ -119,20 +127,22 @@ mod tests {
 
         let ((mut a, warning), (mut b, _)) = (load(), load());
         assert_eq!(warning, None);
-        assert_eq!(values(), [true, false, false, false]);
-        a.set(Setting::TextVideo, true).unwrap();
-        b.set(Setting::Images, false).unwrap();
-        assert_eq!(values(), [false, false, false, true]);
+        assert_eq!(values(), [0, 0, 0, 0]);
+        a.set(Setting::TextVideo, 1).unwrap();
+        b.set(Setting::Images, 2).unwrap();
+        assert_eq!(values(), [2, 0, 0, 1]);
+        b.set(Setting::Images, 1).unwrap();
+        assert_eq!(values(), [1, 0, 0, 1]);
 
         // Neznámé klíče mohla uložit novější verze.
-        std::fs::write(&path, r#"{"nove": 1, "wide": "ano", "reader": true}"#).unwrap();
-        assert_eq!(values(), [true, false, true, false]);
-        a.set(Setting::Reader, false).unwrap();
+        std::fs::write(&path, r#"{"nove": 1, "images": false, "wide": "ano", "reader": true}"#).unwrap();
+        assert_eq!(values(), [2, 0, 1, 0]);
+        a.set(Setting::Reader, 0).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().contains("nove"));
 
         std::fs::write(&path, "nesmysl").unwrap();
         assert!(load().1.is_some());
-        assert!(a.set(Setting::Wide, true).is_err());
+        assert!(a.set(Setting::Wide, 1).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "nesmysl");
         std::fs::remove_dir_all(dir).unwrap();
     }

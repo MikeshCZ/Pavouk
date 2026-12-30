@@ -1191,6 +1191,7 @@ dependencies = [
 name = "pavouk"
 version = "0.2.0"
 dependencies = [
+ "base64",
  "directories",
  "ego-tree",
  "encoding_rs",

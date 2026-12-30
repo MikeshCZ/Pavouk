@@ -289,7 +289,7 @@ fn binary_notice(url: &Url, mime: &str) -> String {
     format!(
         "<title>Netextový obsah</title><h1>Netextový obsah</h1>\
          <p>Typ <b>{}</b> neumím v terminálu zobrazit.</p>\
-         <p>Klávesou <b>o</b> ho otevřeš ve výchozí aplikaci: {}</p>",
+         <p>Klávesami <b>gx</b> ho otevřeš ve výchozí aplikaci: {}</p>",
         escape(mime),
         escape(url.as_str())
     )

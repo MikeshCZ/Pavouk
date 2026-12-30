@@ -19,6 +19,13 @@ pub enum Kind {
     Submit,
 }
 
+impl Kind {
+    /// Pole, do kterého se píše.
+    pub fn is_text(&self) -> bool {
+        matches!(self, Self::Text | Self::Password | Self::TextArea)
+    }
+}
+
 #[derive(Debug)]
 pub struct Field {
     pub node: NodeId,
@@ -108,7 +115,7 @@ impl Page {
         let form = self.fields[idx].form;
         self.fields
             .iter()
-            .filter(|f| f.form == form && matches!(f.kind, Kind::Text | Kind::Password | Kind::TextArea))
+            .filter(|f| f.form == form && f.kind.is_text())
             .count()
     }
 
