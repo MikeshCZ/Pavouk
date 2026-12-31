@@ -4,51 +4,73 @@ use pulldown_cmark::{Options, Parser};
 use url::Url;
 
 use crate::bookmarks::Bookmarks;
+use crate::keys::{self, Action};
 use crate::net::{Request, Response};
 use crate::page::Page;
 
-const HELP: &str = "<title>Nápověda</title><h1>Nápověda</h1>
-<table><tr><th>Klávesa<th>Akce
-<tr><td>?, F1<td>tato nápověda
-<tr><td>o, :, Ctrl+L<td>zadat adresu nebo výraz, který se vyhledá přes DuckDuckGo
-<tr><td>e<td>upravit současnou adresu
-<tr><td>j k, šipky, kolečko<td>posun po řádcích
-<tr><td>mezerník, PgDn, PgUp, Ctrl+F, Ctrl+B<td>posun po stránkách
-<tr><td>d u, Ctrl+D, Ctrl+U<td>posun po půlstránkách
-<tr><td>gg G, Home, End<td>začátek a konec stránky
-<tr><td>m<td>přeskočit na hlavní obsah
-<tr><td>zr<td>režim čtení: jen článek bez okolí stránky, platí i pro další stránky
-<tr><td>Tab, Shift+Tab<td>další a předchozí odkaz nebo pole
-<tr><td>Enter, kliknutí<td>otevřít odkaz, upravit pole, stisknout tlačítko, přehrát zvuk nebo video
-<tr><td>i<td>psát do vybraného textového pole, jinak do prvního na stránce
-<tr><td>f<td>očíslovat odkazy na obrazovce a vybrat číslem
-<tr><td>O, t, Ctrl+T<td>nový panel
-<tr><td>F, T, prostřední tlačítko<td>otevřít odkaz v novém panelu na pozadí (F číslem, T vybraný)
-<tr><td>gT gt, čárka a tečka<td>předchozí a další panel (také Ctrl+PgUp a PgDn, Alt+číslo, myš)
-<tr><td>x, Ctrl+W<td>zavřít panel
-<tr><td>X<td>vrátit zavřený panel
-<tr><td>s<td>odeslat formulář s vybraným polem
-<tr><td>H L, h l, ← →, Backspace<td>zpět a vpřed
-<tr><td>r<td>načíst znovu
-<tr><td>J<td>načíst stránku přes Firefox i s JavaScriptem
-<tr><td>zi<td>obrázky zapnuté, složené ze znaků, nebo vypnuté
-<tr><td>/ n N<td>hledat na stránce, další a předchozí výskyt
-<tr><td>b B<td>přidat či odebrat záložku, seznam záložek
-<tr><td>gh<td>domovská stránka
-<tr><td>S<td>nastavení, která na rozdíl od kláves platí i po dalším spuštění
-<tr><td>yy<td>zkopírovat adresu stránky do schránky
-<tr><td>gx<td>otevřít odkaz, zvuk, video, PDF nebo celou stránku ve výchozí aplikaci
-<tr><td>C C<td>smazat všechny uložené cookies (druhý stisk potvrzuje)
-<tr><td>zw<td>přepnout šířku textu
-<tr><td>Esc<td>zrušit načítání nebo výběr
-<tr><td>q, :q, Ctrl+C<td>konec
-</table><p>Další stránky: <a href='about:readme'>README</a>, <a href='about:style'>ukázka stylů a prvků</a>,
-<a href='about:license'>licence</a></p><p>Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Option a v Terminálu s Fn.</p>";
+/// Řádky nápovědy: akce, čím dalším se dají vyvolat, a popis. Klávesy se doplní z tabulky zkratek.
+const HELP: &[(&[Action], &str, &str)] = &[
+    (&[Action::Help], "", "tato nápověda"),
+    (&[Action::Address, Action::Command], "", "zadat adresu nebo výraz, který se vyhledá přes DuckDuckGo"),
+    (&[Action::EditAddress], "", "upravit současnou adresu"),
+    (&[Action::LineDown, Action::LineUp], "kolečko myši", "posun po řádcích"),
+    (&[Action::PageDown, Action::PageUp], "", "posun po stránkách"),
+    (&[Action::HalfDown, Action::HalfUp], "", "posun po půlstránkách"),
+    (&[Action::Top, Action::Bottom], "", "začátek a konec stránky"),
+    (&[Action::MainContent], "", "přeskočit na hlavní obsah"),
+    (&[Action::Reader], "", "režim čtení: jen článek bez okolí stránky, platí i pro další stránky"),
+    (&[Action::NextItem, Action::PreviousItem], "", "další a předchozí odkaz nebo pole"),
+    (&[Action::Activate], "kliknutí", "otevřít odkaz, upravit pole, stisknout tlačítko, přehrát zvuk nebo video"),
+    (&[Action::EditField], "", "psát do vybraného textového pole, jinak do prvního na stránce"),
+    (&[Action::Hints], "", "očíslovat odkazy na obrazovce a vybrat číslem"),
+    (&[Action::NewTab], "", "nový panel"),
+    (&[Action::HintsNewTab], "", "otevřít odkaz podle čísla v novém panelu na pozadí"),
+    (&[Action::OpenInBackground], "prostřední tlačítko myši", "otevřít vybraný odkaz v novém panelu na pozadí"),
+    (&[Action::PreviousTab, Action::NextTab], "", "předchozí a další panel"),
+    (&[], "Alt+1 až Alt+9, kliknutí", "přejít na panel"),
+    (&[Action::CloseTab], "", "zavřít panel"),
+    (&[Action::ReopenTab], "", "vrátit zavřený panel"),
+    (&[Action::SubmitForm], "", "odeslat formulář s vybraným polem"),
+    (&[Action::Back, Action::Forward], "", "zpět a vpřed"),
+    (&[Action::Reload], "", "načíst znovu"),
+    (&[Action::JavaScript], "", "načíst stránku přes Firefox i s JavaScriptem"),
+    (&[Action::Images], "", "obrázky zapnuté, složené ze znaků, nebo vypnuté"),
+    (&[Action::Search], "", "hledat na stránce"),
+    (&[Action::FindNext, Action::FindPrevious], "", "další a předchozí výskyt"),
+    (&[Action::ToggleBookmark], "", "přidat či odebrat záložku"),
+    (&[Action::Bookmarks], "", "seznam záložek"),
+    (&[Action::Home], "", "domovská stránka"),
+    (&[Action::Settings], "", "nastavení, která na rozdíl od kláves platí i po dalším spuštění"),
+    (&[Action::CopyAddress], "", "zkopírovat adresu stránky do schránky"),
+    (&[Action::OpenExternal], "", "otevřít odkaz, zvuk, video, PDF nebo celou stránku ve výchozí aplikaci"),
+    (&[Action::ClearCookies], "", "smazat všechny uložené cookies (druhý stisk potvrzuje)"),
+    (&[Action::Wide], "", "přepnout šířku textu"),
+    (&[Action::Cancel], "", "zrušit načítání nebo výběr"),
+    (&[Action::Quit], ":q, Ctrl+C", "konec"),
+];
+
+/// Jak se v nápovědě jmenuje mezerník.
+const SPACE: &str = "mezerník";
+
+fn help() -> String {
+    let row = |(actions, extra, text): &(&[Action], &str, &str)| {
+        let keys = keys::describe(actions, SPACE);
+        let keys = [keys.as_str(), extra].into_iter().filter(|k| !k.is_empty()).collect::<Vec<_>>().join(", ");
+        format!("<tr><td>{}<td>{text}\n", escape(&keys))
+    };
+    format!(
+        "<title>Nápověda</title><h1>Nápověda</h1>
+        <table><tr><th>Klávesa<th>Akce
+        {}</table><p>Další stránky: <a href='about:readme'>README</a>, <a href='about:style'>ukázka stylů a prvků</a>,
+        <a href='about:license'>licence</a></p><p>Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Option a v Terminálu s Fn.</p>",
+        HELP.iter().map(row).collect::<String>()
+    )
+}
 
 /// Vnitřní stránky, které nezávisí na stavu programu, takže je umí vypsat i `--dump`.
 pub fn static_page(name: &str) -> Option<String> {
     Some(match name {
-        "help" => HELP.to_string(),
+        "help" => help(),
         // Ukázka všeho, co umí `render` zobrazit.
         "style" => include_str!("style.html").to_string(),
         "readme" => readme(),
@@ -150,6 +172,20 @@ mod tests {
     use super::*;
     use crate::player;
     use crate::render::{Item, line_text, render};
+
+    #[test]
+    fn help_and_readme_cover_all_keys() {
+        let readme = include_str!("../README.md");
+        let readme = readme.split("### Ovládání").nth(1).unwrap().split("\n### ").next().unwrap();
+        for (key, action) in keys::BINDINGS {
+            if matches!(action, Action::SwitchTab(_)) {
+                continue;
+            }
+            assert!(HELP.iter().any(|row| row.0.contains(action)), "v nápovědě chybí {action:?}");
+            assert!(readme.contains(&format!("`{key}`")) || *key == "Space", "v README chybí {key}");
+        }
+        assert!(help().contains("<td>mezerník PgDn Ctrl+F / PgUp Ctrl+B<td>"));
+    }
 
     #[test]
     fn license_covers_libraries() {

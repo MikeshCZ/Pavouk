@@ -4,6 +4,7 @@ mod clipboard;
 mod cookies;
 mod images;
 mod js;
+mod keys;
 mod net;
 mod page;
 mod pages;

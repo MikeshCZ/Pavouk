@@ -7,6 +7,7 @@ use ratatui::crossterm::event::{
 use super::App;
 use super::tabs::Nav;
 use super::view::Found;
+use crate::keys::{self, Action};
 use crate::net::{self, Request};
 use crate::page::Kind;
 use crate::pages::about;
@@ -76,7 +77,7 @@ impl App {
             return;
         }
         match &mut self.mode {
-            Mode::Normal => self.key_normal(key, ctrl),
+            Mode::Normal => self.key_normal(key),
             Mode::Prefix(first) => {
                 let first = *first;
                 self.key_prefix(first, key);
@@ -110,103 +111,15 @@ impl App {
         }
     }
 
-    fn key_normal(&mut self, key: KeyEvent, ctrl: bool) {
+    fn key_normal(&mut self, key: KeyEvent) {
         self.message = None;
         let clearing = std::mem::take(&mut self.clearing);
         let resending = std::mem::take(&mut self.resending);
-        let page = self.tabs.view().step();
-        match key.code {
-            KeyCode::Char('l') if ctrl => self.prompt(PromptKind::Address, ""),
-            KeyCode::Char('f') if ctrl => self.tabs.view_mut().scroll_by(page),
-            KeyCode::Char('b') if ctrl => self.tabs.view_mut().scroll_by(-page),
-            KeyCode::Char('d') if ctrl => self.tabs.view_mut().scroll_by(page / 2),
-            KeyCode::Char('u') if ctrl => self.tabs.view_mut().scroll_by(-page / 2),
-            KeyCode::Char('t') if ctrl => self.prompt(PromptKind::NewTab, ""),
-            KeyCode::Char('w') if ctrl => self.close_tab(),
-            KeyCode::PageDown if ctrl => self.step_tab(true),
-            KeyCode::PageUp if ctrl => self.step_tab(false),
-            KeyCode::Char(c @ '1'..='9') if key.modifiers.contains(KeyModifiers::ALT) => {
-                self.switch(c as usize - '1' as usize);
-            }
-            KeyCode::Char(_) if ctrl || key.modifiers.contains(KeyModifiers::ALT) => {}
-            KeyCode::Char('q') => self.quit = true,
-            KeyCode::Char('j') | KeyCode::Down => self.tabs.view_mut().scroll_by(1),
-            KeyCode::Char('k') | KeyCode::Up => self.tabs.view_mut().scroll_by(-1),
-            KeyCode::Char('d') => self.tabs.view_mut().scroll_by(page / 2),
-            KeyCode::Char('u') => self.tabs.view_mut().scroll_by(-page / 2),
-            KeyCode::Char(' ') | KeyCode::PageDown => self.tabs.view_mut().scroll_by(page),
-            KeyCode::PageUp => self.tabs.view_mut().scroll_by(-page),
-            KeyCode::Char(first @ ('g' | 'z' | 'y')) => self.mode = Mode::Prefix(first),
-            KeyCode::Home => self.tabs.view_mut().scroll = 0,
-            KeyCode::Char('G') | KeyCode::End => {
-                self.tabs.view_mut().scroll_to(usize::MAX);
-            }
-            KeyCode::Char('m') => match self.tabs.view().layout.main {
-                Some(line) => {
-                    self.tabs.view_mut().scroll_to(line);
-                }
-                None => self.message = Some("Stránka nemá vyznačený hlavní obsah".into()),
-            },
-            KeyCode::Tab => self.tabs.view_mut().move_focus(true),
-            KeyCode::BackTab => self.tabs.view_mut().move_focus(false),
-            KeyCode::Enter => self.activate(),
-            KeyCode::Char('h' | 'H') | KeyCode::Left | KeyCode::Backspace => self.history(true),
-            KeyCode::Char('l' | 'L') | KeyCode::Right => self.history(false),
-            KeyCode::Char('o') => self.prompt(PromptKind::Address, ""),
-            KeyCode::Char(':') => self.prompt(PromptKind::Command, ""),
-            KeyCode::Char('e') => {
-                let url = self.tabs.view().page.url.to_string();
-                self.prompt(PromptKind::Address, &url);
-            }
-            KeyCode::Char('/') => self.prompt(PromptKind::Search, ""),
-            KeyCode::Char('n') => self.find(true, false),
-            KeyCode::Char('N') => self.find(false, false),
-            KeyCode::Char('t' | 'O') => self.prompt(PromptKind::NewTab, ""),
-            KeyCode::Char('x') => self.close_tab(),
-            KeyCode::Char('X') => self.reopen_tab(),
-            KeyCode::Char('.') => self.step_tab(true),
-            KeyCode::Char(',') => self.step_tab(false),
-            KeyCode::Char('T') => match self.tabs.view().focus {
-                Some(item) => self.open_in_background(item),
-                None => self.message = Some("Nejdřív vyber odkaz klávesou Tab".into()),
-            },
-            KeyCode::Char('C') if clearing => {
-                self.message = Some(match self.cookies.clear(&self.agent) {
-                    Ok(()) => "Cookies smazány".into(),
-                    Err(e) => format!("Cookies se nepodařilo smazat: {e}"),
-                });
-            }
-            KeyCode::Char('C') => {
-                self.clearing = true;
-                self.message = Some("Smazat všechny cookies a odhlásit se ze všech webů? Potvrď znovu C".into());
-            }
-            KeyCode::Char('f' | 'F') if self.tabs.view().visible_items().is_empty() => {
-                self.message = Some("Na obrazovce není žádný odkaz".into());
-            }
-            KeyCode::Char(c @ ('f' | 'F')) => self.mode = Mode::Hints { typed: String::new(), new_tab: c == 'F' },
-            KeyCode::Char('s') => match self.tabs.view().focused_field() {
-                Some(field) => self.submit(field),
-                None => self.message = Some("Nejdřív vyber pole formuláře klávesou Tab".into()),
-            },
-            KeyCode::Char('r') if self.tabs.view().page.request.post.is_some() && !resending => {
-                self.resending = true;
-                self.message = Some("Stránka vznikla odesláním formuláře. Odeslat ho znovu? Potvrď dalším r".into());
-            }
-            KeyCode::Char('r') => self.navigate(self.tabs.view().page.request.clone(), Nav::Replace),
-            KeyCode::Char('i') => self.edit_field(),
-            KeyCode::Char('J') => self.load_with_js(),
-            KeyCode::Char('b') => self.toggle_bookmark(),
-            KeyCode::Char('B') => self.navigate(about("bookmarks"), Nav::Push),
-            KeyCode::Char('?') | KeyCode::F(1) => self.navigate(about("help"), Nav::Push),
-            KeyCode::Char('S') => self.mode = Mode::Settings { index: 0 },
-            KeyCode::Esc => {
-                if self.tabs.current_mut().loading.take().is_some() {
-                    self.message = Some("Načítání zrušeno".into());
-                }
-                self.tabs.view_mut().focus = None;
-                self.search.clear();
-            }
-            _ => {}
+        let Some(name) = keys::name(key) else { return };
+        if let KeyCode::Char(first) = key.code && name.len() == 1 && keys::is_prefix(first) {
+            self.mode = Mode::Prefix(first);
+        } else if let Some(action) = keys::action(&name) {
+            self.act(action, clearing, resending);
         }
     }
 
@@ -217,17 +130,104 @@ impl App {
         if key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
             return;
         }
-        match (first, second) {
-            ('g', 'g') => self.tabs.view_mut().scroll = 0,
-            ('g', 't') => self.step_tab(true),
-            ('g', 'T') => self.step_tab(false),
-            ('g', 'h') => self.navigate(about("home"), Nav::Push),
-            ('g', 'x') => self.open_external(),
-            ('z', 'i') => self.step(Setting::Images, true),
-            ('z', 'w') => self.step(Setting::Wide, true),
-            ('z', 'r') => self.step(Setting::Reader, true),
-            ('y', 'y') => self.copy_address(),
-            _ => self.message = Some(format!("Zkratka {first}{second} tu není")),
+        match keys::action(&format!("{first}{second}")) {
+            Some(action) => self.act(action, false, false),
+            None => self.message = Some(format!("Zkratka {first}{second} tu není")),
+        }
+    }
+
+    /// Provede akci. `clearing` a `resending` znamenají, že minulý stisk žádal o její potvrzení.
+    fn act(&mut self, action: Action, clearing: bool, resending: bool) {
+        let view = self.tabs.view_mut();
+        let page = view.step();
+        match action {
+            Action::Help => self.navigate(about("help"), Nav::Push),
+            Action::Quit => self.quit = true,
+
+            Action::LineDown => view.scroll_by(1),
+            Action::LineUp => view.scroll_by(-1),
+            Action::HalfDown => view.scroll_by(page / 2),
+            Action::HalfUp => view.scroll_by(-page / 2),
+            Action::PageDown => view.scroll_by(page),
+            Action::PageUp => view.scroll_by(-page),
+            Action::Top => view.scroll_to(0),
+            Action::Bottom => view.scroll_to(usize::MAX),
+            Action::MainContent => match view.layout.main {
+                Some(line) => view.scroll_to(line),
+                None => self.message = Some("Stránka nemá vyznačený hlavní obsah".into()),
+            },
+            Action::Search => self.prompt(PromptKind::Search, ""),
+            Action::FindNext => self.find(true, false),
+            Action::FindPrevious => self.find(false, false),
+
+            Action::Address => self.prompt(PromptKind::Address, ""),
+            Action::Command => self.prompt(PromptKind::Command, ""),
+            Action::EditAddress => {
+                let url = view.page.url.to_string();
+                self.prompt(PromptKind::Address, &url);
+            }
+            Action::NextItem => view.move_focus(true),
+            Action::PreviousItem => view.move_focus(false),
+            Action::Activate => self.activate(),
+            Action::EditField => self.edit_field(),
+            Action::Hints | Action::HintsNewTab if view.visible_items().is_empty() => {
+                self.message = Some("Na obrazovce není žádný odkaz".into());
+            }
+            Action::Hints => self.mode = Mode::Hints { typed: String::new(), new_tab: false },
+            Action::HintsNewTab => self.mode = Mode::Hints { typed: String::new(), new_tab: true },
+            Action::SubmitForm => match view.focused_field() {
+                Some(field) => self.submit(field),
+                None => self.message = Some("Nejdřív vyber pole formuláře klávesou Tab".into()),
+            },
+            Action::Back => self.history(true),
+            Action::Forward => self.history(false),
+            Action::Home => self.navigate(about("home"), Nav::Push),
+            Action::Reload if view.page.request.post.is_some() && !resending => {
+                self.resending = true;
+                self.message = Some("Stránka vznikla odesláním formuláře. Odeslat ho znovu? Potvrď dalším r".into());
+            }
+            Action::Reload => {
+                let request = view.page.request.clone();
+                self.navigate(request, Nav::Replace);
+            }
+            Action::JavaScript => self.load_with_js(),
+            Action::CopyAddress => self.copy_address(),
+            Action::OpenExternal => self.open_external(),
+            Action::Cancel => {
+                view.focus = None;
+                if self.tabs.current_mut().loading.take().is_some() {
+                    self.message = Some("Načítání zrušeno".into());
+                }
+                self.search.clear();
+            }
+
+            Action::NewTab => self.prompt(PromptKind::NewTab, ""),
+            Action::OpenInBackground => match view.focus {
+                Some(item) => self.open_in_background(item),
+                None => self.message = Some("Nejdřív vyber odkaz klávesou Tab".into()),
+            },
+            Action::PreviousTab => self.step_tab(false),
+            Action::NextTab => self.step_tab(true),
+            Action::SwitchTab(to) => self.switch(to),
+            Action::CloseTab => self.close_tab(),
+            Action::ReopenTab => self.reopen_tab(),
+
+            Action::ToggleBookmark => self.toggle_bookmark(),
+            Action::Bookmarks => self.navigate(about("bookmarks"), Nav::Push),
+            Action::Images => self.step(Setting::Images, true),
+            Action::Wide => self.step(Setting::Wide, true),
+            Action::Reader => self.step(Setting::Reader, true),
+            Action::Settings => self.mode = Mode::Settings { index: 0 },
+            Action::ClearCookies if clearing => {
+                self.message = Some(match self.cookies.clear(&self.agent) {
+                    Ok(()) => "Cookies smazány".into(),
+                    Err(e) => format!("Cookies se nepodařilo smazat: {e}"),
+                });
+            }
+            Action::ClearCookies => {
+                self.clearing = true;
+                self.message = Some("Smazat všechny cookies a odhlásit se ze všech webů? Potvrď znovu C".into());
+            }
         }
     }
 
