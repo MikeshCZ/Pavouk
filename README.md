@@ -254,9 +254,11 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | Soubor | Obsah |
 | --- | --- |
 | `src/main.rs` | argumenty příkazové řádky a `--dump` |
-| `src/app.rs` | rozhraní, panely, historie, záložky |
+| `src/app.rs` | rozhraní, panely, historie |
+| `src/bookmarks.rs` | záložky |
 | `src/net.rs` | stahování, kódování češtiny, adresní řádek |
 | `src/page.rs` | DOM, formuláře a jejich odeslání |
+| `src/pages.rs` | vnitřní stránky: domovská, nápověda, README, licence, chyby |
 | `src/youtube.rs` | rozpoznání videí z YouTube a jejich stránka |
 | `src/reader.rs` | hledání článku pro režim čtení |
 | `src/player.rs` | zvuk, video a PDF v terminálu |

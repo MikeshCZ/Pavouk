@@ -3,8 +3,8 @@
 use scraper::Html;
 use url::Url;
 
-use crate::net::escape;
 use crate::page::{attr, tag};
+use crate::pages::escape;
 
 /// Adresa videa v jednotném tvaru. Z původní zůstane jen ověřené číslo videa a čas, od kterého se má přehrát,
 /// takže se dá bezpečně předat jinému programu.

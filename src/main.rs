@@ -1,10 +1,12 @@
 mod app;
+mod bookmarks;
 mod clipboard;
 mod cookies;
 mod images;
 mod js;
 mod net;
 mod page;
+mod pages;
 mod player;
 mod reader;
 mod render;
@@ -94,7 +96,7 @@ fn fail(message: &str) -> ExitCode {
 
 fn dump_page(url: url::Url, width: usize, reader: bool) -> Result<(), String> {
     let req = net::Request::get(url);
-    let internal = if req.url.scheme() == "about" { app::static_page(req.url.path()) } else { None };
+    let internal = if req.url.scheme() == "about" { pages::static_page(req.url.path()) } else { None };
     let res = match internal {
         Some(html) => net::Response { url: req.url.clone(), status: 200, html, pdf: None },
         None => net::fetch(&net::agent(), &req, false, &AtomicBool::new(false))?,

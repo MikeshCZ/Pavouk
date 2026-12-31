@@ -1296,7 +1296,7 @@ mod tests {
 
     #[test]
     fn style_page_shows_everything() {
-        let page = page(&crate::app::static_page("style").unwrap());
+        let page = page(&crate::pages::static_page("style").unwrap());
         // Značky, se kterými `walk` zachází zvlášť. Nová sem i na ukázkovou stránku patří také.
         let tags = "a address audio b blockquote br button caption cite code dd del details dfn dl dt em embed fieldset
             figcaption figure form h1 h2 h3 h4 h5 h6 hr i iframe img input ins kbd legend li mark menu object ol p pre s samp select

@@ -11,6 +11,8 @@ use ureq::ResponseExt;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use url::Url;
 
+use crate::pages::{binary_notice, escape, image_page};
+
 const MAX_BODY: u64 = 10 * 1024 * 1024;
 const MAX_PDF: u64 = 200 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 10;
@@ -213,14 +215,6 @@ fn is_image(mime: &str) -> bool {
     matches!(mime, "image/png" | "image/jpeg" | "image/gif" | "image/webp")
 }
 
-/// Samotný obrázek se zobrazí jako stránka, která ho obsahuje.
-fn image_page(url: &Url) -> String {
-    let name = url.path_segments().and_then(|mut s| s.next_back()).unwrap_or("");
-    let name = percent_encoding::percent_decode_str(name).decode_utf8_lossy();
-    let name = escape(if name.is_empty() { "Obrázek" } else { &name });
-    format!("<title>{name}</title><img src=\"{}\" alt=\"{name}\">", escape(url.as_str()))
-}
-
 /// Logo na domovskou stránku.
 const LOGO: &[u8] = include_bytes!("../assets/logo-8bit.png");
 /// Nápis v záhlaví README.
@@ -283,20 +277,6 @@ fn to_html(body: &[u8], content_type: &str, url: &Url) -> String {
         // Parser zahodí první nový řádek v <pre>, proto ho přidáváme navíc.
         format!("<pre>\n{}</pre>", escape(&text))
     }
-}
-
-fn binary_notice(url: &Url, mime: &str) -> String {
-    format!(
-        "<title>Netextový obsah</title><h1>Netextový obsah</h1>\
-         <p>Typ <b>{}</b> neumím v terminálu zobrazit.</p>\
-         <p>Klávesami <b>gx</b> ho otevřeš ve výchozí aplikaci: {}</p>",
-        escape(mime),
-        escape(url.as_str())
-    )
-}
-
-pub fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 /// Určí kódování: BOM, hlavička, `<meta>` nebo `<?xml?>`, platné UTF-8, a nakonec odhad podle domény.
