@@ -53,7 +53,7 @@ impl App {
             Event::Mouse(mouse) => self.mouse(mouse),
             Event::Paste(text) => {
                 if let Mode::Prompt(p) = &mut self.mode {
-                    let multiline = matches!(p.kind, PromptKind::Field(i) if self.tab.view.page.fields[i].kind == Kind::TextArea);
+                    let multiline = matches!(p.kind, PromptKind::Field(i) if self.tabs.view().page.fields[i].kind == Kind::TextArea);
                     for c in text.replace("\r\n", "\n").replace('\r', "\n").chars() {
                         if !c.is_control() || c == '\n' && multiline {
                             p.insert(c);
@@ -90,7 +90,7 @@ impl App {
             }
             Mode::Select { field, index } => {
                 let field = *field;
-                let count = match &self.tab.view.page.fields[field].kind {
+                let count = match &self.tabs.view().page.fields[field].kind {
                     Kind::Select(options) => options.len(),
                     _ => 0,
                 };
@@ -100,9 +100,9 @@ impl App {
                     KeyCode::Home => *index = 0,
                     KeyCode::End => *index = count.saturating_sub(1),
                     KeyCode::Enter => {
-                        self.tab.view.page.fields[field].selected = *index;
+                        self.tabs.view_mut().page.fields[field].selected = *index;
                         self.mode = Mode::Normal;
-                        self.tab.view.relayout(self.tab.view.look, &self.images);
+                        self.tabs.view_mut().refresh(&self.images);
                     }
                     KeyCode::Esc | KeyCode::Char('q') => self.mode = Mode::Normal,
                     _ => {}
@@ -138,14 +138,14 @@ impl App {
             KeyCode::Char(' ') | KeyCode::PageDown => self.scroll(page),
             KeyCode::PageUp => self.scroll(-page),
             KeyCode::Char(first @ ('g' | 'z' | 'y')) => self.mode = Mode::Prefix(first),
-            KeyCode::Home => self.tab.view.scroll = 0,
+            KeyCode::Home => self.tabs.view_mut().scroll = 0,
             KeyCode::Char('G') | KeyCode::End => {
-                self.tab.view.scroll = usize::MAX;
+                self.tabs.view_mut().scroll = usize::MAX;
                 self.clamp();
             }
-            KeyCode::Char('m') => match self.tab.view.layout.main {
+            KeyCode::Char('m') => match self.tabs.view().layout.main {
                 Some(line) => {
-                    self.tab.view.scroll = line;
+                    self.tabs.view_mut().scroll = line;
                     self.clamp();
                 }
                 None => self.message = Some("Stránka nemá vyznačený hlavní obsah".into()),
@@ -158,7 +158,7 @@ impl App {
             KeyCode::Char('o') => self.prompt(PromptKind::Address, ""),
             KeyCode::Char(':') => self.prompt(PromptKind::Command, ""),
             KeyCode::Char('e') => {
-                let url = self.tab.view.page.url.to_string();
+                let url = self.tabs.view().page.url.to_string();
                 self.prompt(PromptKind::Address, &url);
             }
             KeyCode::Char('/') => self.prompt(PromptKind::Search, ""),
@@ -169,7 +169,7 @@ impl App {
             KeyCode::Char('X') => self.reopen_tab(),
             KeyCode::Char('.') => self.step_tab(true),
             KeyCode::Char(',') => self.step_tab(false),
-            KeyCode::Char('T') => match self.tab.view.focus {
+            KeyCode::Char('T') => match self.tabs.view().focus {
                 Some(item) => self.open_in_background(item),
                 None => self.message = Some("Nejdřív vyber odkaz klávesou Tab".into()),
             },
@@ -187,15 +187,15 @@ impl App {
                 self.message = Some("Na obrazovce není žádný odkaz".into());
             }
             KeyCode::Char(c @ ('f' | 'F')) => self.mode = Mode::Hints { typed: String::new(), new_tab: c == 'F' },
-            KeyCode::Char('s') => match self.tab.view.focused_field() {
+            KeyCode::Char('s') => match self.tabs.view().focused_field() {
                 Some(field) => self.submit(field),
                 None => self.message = Some("Nejdřív vyber pole formuláře klávesou Tab".into()),
             },
-            KeyCode::Char('r') if self.tab.view.page.request.post.is_some() && !resending => {
+            KeyCode::Char('r') if self.tabs.view().page.request.post.is_some() && !resending => {
                 self.resending = true;
                 self.message = Some("Stránka vznikla odesláním formuláře. Odeslat ho znovu? Potvrď dalším r".into());
             }
-            KeyCode::Char('r') => self.navigate(self.tab.view.page.request.clone(), Nav::Replace),
+            KeyCode::Char('r') => self.navigate(self.tabs.view().page.request.clone(), Nav::Replace),
             KeyCode::Char('i') => self.edit_field(),
             KeyCode::Char('J') => self.load_with_js(),
             KeyCode::Char('b') => self.toggle_bookmark(),
@@ -203,10 +203,10 @@ impl App {
             KeyCode::Char('?') | KeyCode::F(1) => self.navigate(about("help"), Nav::Push),
             KeyCode::Char('S') => self.mode = Mode::Settings { index: 0 },
             KeyCode::Esc => {
-                if self.tab.loading.take().is_some() {
+                if self.tabs.current_mut().loading.take().is_some() {
                     self.message = Some("Načítání zrušeno".into());
                 }
-                self.tab.view.focus = None;
+                self.tabs.view_mut().focus = None;
                 self.search.clear();
             }
             _ => {}
@@ -221,7 +221,7 @@ impl App {
             return;
         }
         match (first, second) {
-            ('g', 'g') => self.tab.view.scroll = 0,
+            ('g', 'g') => self.tabs.view_mut().scroll = 0,
             ('g', 't') => self.step_tab(true),
             ('g', 'T') => self.step_tab(false),
             ('g', 'h') => self.navigate(about("home"), Nav::Push),
@@ -287,7 +287,7 @@ impl App {
             if new_tab {
                 self.open_in_background(items[n - 1]);
             } else {
-                self.tab.view.focus = Some(items[n - 1]);
+                self.tabs.view_mut().focus = Some(items[n - 1]);
                 self.activate();
             }
         }
@@ -299,7 +299,7 @@ impl App {
         match key.code {
             KeyCode::Esc => self.mode = Mode::Normal,
             KeyCode::Enter if alt => {
-                if matches!(p.kind, PromptKind::Field(i) if self.tab.view.page.fields[i].kind == Kind::TextArea) {
+                if matches!(p.kind, PromptKind::Field(i) if self.tabs.view().page.fields[i].kind == Kind::TextArea) {
                     p.insert('\n');
                 }
             }
@@ -360,11 +360,11 @@ impl App {
                 self.find(true, true);
             }
             PromptKind::Field(i) => {
-                self.tab.view.page.fields[i].value = text;
-                self.tab.view.relayout(self.tab.view.look, &self.images);
+                self.tabs.view_mut().page.fields[i].value = text;
+                self.tabs.view_mut().refresh(&self.images);
                 // Jediné textové pole (typicky hledání) se Enterem rovnou odešle.
-                let f = &self.tab.view.page.fields[i];
-                if f.kind != Kind::TextArea && f.form.is_some() && self.tab.view.page.text_inputs(i) == 1 {
+                let f = &self.tabs.view().page.fields[i];
+                if f.kind != Kind::TextArea && f.form.is_some() && self.tabs.view().page.text_inputs(i) == 1 {
                     self.submit(i);
                 } else {
                     self.move_focus(true);
@@ -389,7 +389,7 @@ impl App {
             MouseEventKind::ScrollUp => self.scroll(-3),
             MouseEventKind::Down(MouseButton::Left) if self.tab_row.contains((mouse.column, mouse.row).into()) => {
                 let column = mouse.column - self.tab_row.x;
-                let bar = self.tab_bar(self.tab_row.width);
+                let bar = self.tabs.bar(self.tab_row.width);
                 if let Some(hit) = bar.iter().find(|(_, x, w)| (*x..x + w).contains(&column)) {
                     self.switch(hit.0);
                 }
@@ -399,15 +399,15 @@ impl App {
                 if mouse.row < self.area.y || mouse.row >= self.area.bottom() || mouse.column < left {
                     return;
                 }
-                let y = self.tab.view.scroll + (mouse.row - self.area.y) as usize;
+                let y = self.tabs.view().scroll + (mouse.row - self.area.y) as usize;
                 let column = (mouse.column - left) as usize;
-                let hit = self.tab.view.layout.lines.get(y).and_then(|line| item_at(line, column));
+                let hit = self.tabs.view().layout.lines.get(y).and_then(|line| item_at(line, column));
                 if let Some(item) = hit {
                     self.message = None;
                     if button == MouseButton::Middle {
                         return self.open_in_background(item);
                     }
-                    self.tab.view.focus = Some(item);
+                    self.tabs.view_mut().focus = Some(item);
                     self.activate();
                 }
             }

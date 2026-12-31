@@ -8,7 +8,7 @@ use url::Url;
 
 use super::App;
 use super::input::{Mode, PromptKind};
-use super::tabs::{Loading, Nav, Tab};
+use super::tabs::{Loading, Nav};
 use super::view::View;
 use crate::clipboard;
 use crate::js;
@@ -22,7 +22,7 @@ impl App {
     pub(super) fn navigate(&mut self, request: Request, nav: Nav) {
         self.message = None;
         if request.url.scheme() == "about" {
-            self.tab.loading = None;
+            self.tabs.current_mut().loading = None;
             if net::has_pdf_extension(&request.url) {
                 return self.view_document(&request.url, &[]);
             }
@@ -32,7 +32,8 @@ impl App {
             }
             return;
         }
-        self.tab.loading = Some(self.start(request, nav, false));
+        let loading = self.start(request, nav, false);
+        self.tabs.current_mut().loading = Some(loading);
     }
 
     /// Spustí načítání na pozadí. Zahozením výsledku se zruší.
@@ -58,7 +59,7 @@ impl App {
 
     pub(super) fn loaded(&mut self, id: u64, result: Result<Response, String>) {
         // Odpovědi zrušených požadavků se zahodí.
-        let Some(loading) = self.tab.loading.take_if(|l| l.id == id) else {
+        let Some(loading) = self.tabs.current_mut().loading.take_if(|l| l.id == id) else {
             return self.loaded_in_background(id, result);
         };
         self.save_cookies();
@@ -70,7 +71,7 @@ impl App {
                 let usable = pdf.filter(|data| !data.is_empty() || loading.request.post.is_none());
                 let document = usable.map(|data| (res.url.clone(), data));
                 // Současná stránka zůstane, jen prázdný panel dostane upozornění s adresou.
-                if document.is_none() || self.tab.view.page.url.as_str() == "about:blank" {
+                if document.is_none() || self.tabs.view().page.url.as_str() == "about:blank" {
                     self.show(Page::new(loading.request.clone(), res), loading.nav);
                 }
                 if let Some((url, data)) = document {
@@ -79,7 +80,7 @@ impl App {
                     self.message = Some(format!("Server odpověděl chybou {status}"));
                 }
             }
-            Err(e) if self.tab.view.page.url.as_str() == "about:blank" => {
+            Err(e) if self.tabs.view().page.url.as_str() == "about:blank" => {
                 self.show(error_page(loading.request.clone(), &e), Nav::Replace);
             }
             Err(e) => self.message = Some(e),
@@ -88,8 +89,7 @@ impl App {
 
     fn loaded_in_background(&mut self, id: u64, result: Result<Response, String>) {
         let look = self.look();
-        let waiting = |t: &&mut Tab| t.loading.as_ref().is_some_and(|l| l.id == id);
-        let Some(tab) = self.tabs.iter_mut().flatten().find(waiting) else { return };
+        let Some(tab) = self.tabs.waiting_for(id) else { return };
         let Some(loading) = tab.loading.take() else { return };
         let request = loading.request.clone();
         match result {
@@ -106,7 +106,7 @@ impl App {
     }
 
     fn follow(&mut self, href: &str) {
-        let page = &self.tab.view.page;
+        let page = &self.tabs.view().page;
         let url = match self.link_target(href) {
             Ok(url) => url,
             Err(e) => {
@@ -120,9 +120,9 @@ impl App {
             u
         };
         if let Some(fragment) = url.fragment().filter(|_| without_fragment(&url) == without_fragment(&page.url)) {
-            match self.tab.view.anchor(fragment) {
-                Some(line) => self.tab.view.scroll = line,
-                None if matches!(fragment, "" | "top") => self.tab.view.scroll = 0,
+            match self.tabs.view().anchor(fragment) {
+                Some(line) => self.tabs.view_mut().scroll = line,
+                None if matches!(fragment, "" | "top") => self.tabs.view_mut().scroll = 0,
                 None => self.message = Some(format!("Místo „{}“ na stránce není", clean(fragment))),
             }
             return self.clamp();
@@ -132,7 +132,7 @@ impl App {
 
     /// Cíl odkazu, pokud na něj stránka smí odkazovat.
     pub(super) fn link_target(&self, href: &str) -> Result<Url, String> {
-        let page = &self.tab.view.page;
+        let page = &self.tabs.view().page;
         let url = page.resolve(href).ok_or_else(|| format!("Neplatný odkaz: {}", clean(href)))?;
         let from = page.url.scheme();
         match url.scheme() {
@@ -147,7 +147,7 @@ impl App {
 
     /// Začne psát do vybraného textového pole, jinak do prvního na stránce.
     pub(super) fn edit_field(&mut self) {
-        let View { page, layout, focus, .. } = &self.tab.view;
+        let View { page, layout, focus, .. } = self.tabs.view();
         let editable = |&i: &usize| {
             layout.positions[i].is_some() && matches!(layout.items[i], Item::Field(f) if page.fields[f].kind.is_text())
         };
@@ -161,16 +161,16 @@ impl App {
     }
 
     pub(super) fn activate(&mut self) {
-        let Some(focus) = self.tab.view.focus else { return };
-        let field = match self.tab.view.layout.items[focus].clone() {
+        let Some(focus) = self.tabs.view().focus else { return };
+        let field = match self.tabs.view().layout.items[focus].clone() {
             Item::Link(href) => return self.follow(&href),
             Item::Media { src, kind } => return self.play(&src, kind),
             Item::Field(i) => i,
         };
-        let f = &mut self.tab.view.page.fields[field];
+        let f = &mut self.tabs.view_mut().page.fields[field];
         match &f.kind {
             Kind::Checkbox => f.checked = !f.checked,
-            Kind::Radio => self.tab.view.page.set_radio(field),
+            Kind::Radio => self.tabs.view_mut().page.set_radio(field),
             Kind::Submit => return self.submit(field),
             Kind::Select(options) if options.is_empty() => return,
             Kind::Select(_) => {
@@ -182,11 +182,11 @@ impl App {
                 return self.prompt(PromptKind::Field(field), &text);
             }
         }
-        self.tab.view.relayout(self.tab.view.look, &self.images);
+        self.tabs.view_mut().refresh(&self.images);
     }
 
     pub(super) fn submit(&mut self, field: usize) {
-        match self.tab.view.page.submit(field) {
+        match self.tabs.view().page.submit(field) {
             Ok(req) if matches!(req.url.scheme(), "http" | "https") => self.navigate(req, Nav::Push),
             Ok(req) => self.message = Some(format!("Formulář nejde odeslat na „{}:“", req.url.scheme())),
             Err(e) => self.message = Some(e),
@@ -195,7 +195,7 @@ impl App {
 
     /// Načte současnou stránku znovu, tentokrát s JavaScriptem. Původní verze zůstane v historii.
     pub(super) fn load_with_js(&mut self) {
-        let page = &self.tab.view.page;
+        let page = &self.tabs.view().page;
         if !matches!(page.url.scheme(), "http" | "https") {
             self.message = Some("Přes Firefox jde načíst jen webová stránka".into());
         } else if page.request.post.is_some() {
@@ -207,7 +207,7 @@ impl App {
     }
 
     pub(super) fn copy_address(&mut self) {
-        self.message = Some(match clipboard::copy(self.tab.view.page.url.as_str()) {
+        self.message = Some(match clipboard::copy(self.tabs.view().page.url.as_str()) {
             Ok(true) => "Adresa zkopírována".into(),
             Ok(false) => "Adresa poslána do schránky přes terminál, ne každý to ale umí".into(),
             Err(e) => format!("Adresu se nepodařilo zkopírovat: {e}"),
@@ -215,7 +215,7 @@ impl App {
     }
 
     pub(super) fn toggle_bookmark(&mut self) {
-        let page = &self.tab.view.page;
+        let page = &self.tabs.view().page;
         if page.url.scheme() == "about" {
             self.message = Some("Vnitřní stránky do záložek nepatří".into());
             return;

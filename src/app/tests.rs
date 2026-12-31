@@ -88,7 +88,7 @@ impl Tester {
 
     /// Počká, až se načtou všechny panely.
     fn wait(&mut self) {
-        while self.app.tabs().any(|t| t.loading.is_some()) {
+        while self.app.tabs.loading() {
             let (id, result) = self.app.rx.recv_timeout(Duration::from_secs(10)).unwrap();
             self.app.loaded(id, result);
         }
@@ -96,7 +96,7 @@ impl Tester {
     }
 
     fn view(&self) -> &View {
-        &self.app.tab.view
+        self.app.tabs.view()
     }
 
     fn scroll(&self) -> usize {
@@ -219,13 +219,13 @@ fn clicks_and_hints() {
     assert_eq!(t.message(), "Takové číslo tu není");
     t.press("F1");
     t.wait();
-    assert_eq!((t.title(), t.app.tabs().count()), ("A", 2));
+    assert_eq!((t.title(), t.app.tabs.len()), ("A", 2));
 
     let click = |button, column| Event::Mouse(MouseEvent { kind: MouseEventKind::Down(button), column, row: 4, modifiers: KeyModifiers::NONE });
     t.screen();
     t.app.event(click(MouseButton::Middle, 2));
     t.wait();
-    assert_eq!((t.title(), t.app.tabs().count()), ("A", 3));
+    assert_eq!((t.title(), t.app.tabs.len()), ("A", 3));
     t.app.event(click(MouseButton::Left, 2));
     t.wait();
     assert_eq!(t.title(), "B");
@@ -340,7 +340,7 @@ fn handles_tabs() {
     t.wait();
     t.press("t\n");
     assert_eq!(t.title(), "Pavouk");
-    let titles = |t: &Tester| t.app.tabs().map(|t| t.title().to_string()).collect::<Vec<_>>();
+    let titles = |t: &Tester| t.app.tabs.iter().map(|t| t.title().to_string()).collect::<Vec<_>>();
     assert_eq!(titles(&t), ["A", "B", "Pavouk"]);
     let screen = t.screen();
     assert!(screen.contains("Panely") && screen.contains(" 1 A") && screen.contains(" 2 B"), "{screen}");
@@ -391,7 +391,7 @@ fn asks_before_dangerous_actions() {
     let url = Url::parse("http://127.0.0.1:1/").unwrap();
     let request = Request { url: url.clone(), post: Some(Vec::new()), js: false };
     t.app.show(Page::new(request, Response { url, status: 200, html: String::new(), pdf: None }), Nav::Push);
-    let loading = |t: &Tester| t.app.tabs().any(|t| t.loading.is_some());
+    let loading = |t: &Tester| t.app.tabs.loading();
     t.press("r");
     assert!(t.message().contains("Odeslat ho znovu?") && !loading(&t));
     t.press("Cr");

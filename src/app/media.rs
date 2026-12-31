@@ -72,15 +72,15 @@ impl App {
     }
 
     pub(super) fn open_external(&mut self) {
-        if let Some(Item::Media { src, .. }) = self.tab.view.focus.map(|i| self.tab.view.layout.items[i].clone()) {
+        if let Some(Item::Media { src, .. }) = self.tabs.view().focus.map(|i| self.tabs.view().layout.items[i].clone()) {
             match self.link_target(&src) {
                 Ok(url) => self.open_document(&url),
                 Err(e) => self.message = Some(e),
             }
             return;
         }
-        let page = &self.tab.view.page;
-        let url = match self.tab.view.focus.map(|i| &self.tab.view.layout.items[i]) {
+        let page = &self.tabs.view().page;
+        let url = match self.tabs.view().focus.map(|i| &self.tabs.view().layout.items[i]) {
             Some(Item::Link(href)) => page.resolve(href),
             _ => Some(page.url.clone()),
         };

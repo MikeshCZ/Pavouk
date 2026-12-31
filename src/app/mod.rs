@@ -23,7 +23,7 @@ use ratatui_image::picker::{Capability, Picker, ProtocolType};
 use url::Url;
 
 use self::input::Mode;
-use self::tabs::{Nav, Tab};
+use self::tabs::{Nav, Tab, Tabs};
 use self::view::{Look, View};
 use crate::bookmarks::Bookmarks;
 use crate::cookies::Cookies;
@@ -44,11 +44,7 @@ struct App {
     clearing: bool,
     /// Opakované odeslání formuláře čeká na potvrzení druhým stiskem.
     resending: bool,
-    /// Panel na obrazovce. V `tabs` je na jeho místě `None`.
-    tab: Tab,
-    tabs: Vec<Option<Tab>>,
-    current: usize,
-    closed: Vec<Tab>,
+    tabs: Tabs,
     mode: Mode,
     message: Option<String>,
     /// Vzniká až při prvním použití. Musí být až za panely, aby se při ukončení nejdřív zrušilo načítání.
@@ -119,7 +115,7 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
             terminal.draw(|f| app.draw(f))?;
             let wait = if app.playback.is_some() {
                 0
-            } else if app.tabs().any(|t| t.loading.is_some()) || app.images.busy() { 80 } else { 1000 };
+            } else if app.tabs.loading() || app.images.busy() { 80 } else { 1000 };
             if event::poll(Duration::from_millis(wait))? {
                 app.event(event::read()?);
                 while !app.quit && app.playback.is_none() && event::poll(Duration::ZERO)? {
@@ -174,10 +170,7 @@ impl App {
         let message = [bookmarks_warning, cookies_warning, settings_warning].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
         let mut app = Self {
             agent,
-            tab: Tab::new(View::new(page, Look { width: 80, reader_width: 80, reader: false }, &images)),
-            tabs: vec![None],
-            current: 0,
-            closed: Vec::new(),
+            tabs: Tabs::new(Tab::new(View::new(page, Look { width: 80, reader_width: 80, reader: false }, &images))),
             images,
             cookies,
             clearing: false,

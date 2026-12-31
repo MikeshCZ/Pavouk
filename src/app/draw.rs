@@ -29,7 +29,7 @@ const PURPLE_256: [u8; 4] = [141, 135, 93, 55];
 
 impl App {
     pub(super) fn left(&self) -> u16 {
-        self.area.x + self.area.width.saturating_sub(self.tab.view.width as u16) / 2
+        self.area.x + self.area.width.saturating_sub(self.tabs.view().width as u16) / 2
     }
 
     pub(super) fn draw(&mut self, frame: &mut Frame) {
@@ -110,12 +110,12 @@ impl App {
         let right = self.area.right();
         for row in 0..self.area.height {
             let y = self.area.y + row;
-            let Some(line) = self.tab.view.layout.lines.get(self.tab.view.scroll + row as usize) else { break };
+            let Some(line) = self.tabs.view().layout.lines.get(self.tabs.view().scroll + row as usize) else { break };
             let mut x = left;
             for span in line {
-                let focused = span.item.is_some() && span.item == self.tab.view.focus;
+                let focused = span.item.is_some() && span.item == self.tabs.view().focus;
                 // U pole v rámečku se zvýrazní jen vnitřek, hrany zůstanou čitelné.
-                let edge = span.text.starts_with(['╭', '│', '╰']) && matches!(span.item.map(|i| &self.tab.view.layout.items[i]), Some(Item::Field(_)));
+                let edge = span.text.starts_with(['╭', '│', '╰']) && matches!(span.item.map(|i| &self.tabs.view().layout.items[i]), Some(Item::Field(_)));
                 let style = match (focused, edge) {
                     (false, _) => span.style,
                     (true, true) => span.style.add_modifier(Modifier::BOLD),
@@ -136,9 +136,9 @@ impl App {
             let style = Style::new().bg(Color::Yellow).fg(Color::Black).add_modifier(Modifier::BOLD);
             for (n, item) in self.visible_items().into_iter().enumerate() {
                 let label = (n + 1).to_string();
-                if let (true, Some((line, col))) = (label.starts_with(typed.as_str()), self.tab.view.layout.positions[item]) {
+                if let (true, Some((line, col))) = (label.starts_with(typed.as_str()), self.tabs.view().layout.positions[item]) {
                     let x = left + col as u16;
-                    let y = self.area.y + (line - self.tab.view.scroll) as u16;
+                    let y = self.area.y + (line - self.tabs.view().scroll) as u16;
                     if x < right {
                         buf.set_stringn(x, y, &label, (right - x) as usize, style);
                     }
@@ -150,9 +150,9 @@ impl App {
     fn draw_pictures(&mut self, buf: &mut Buffer, left: u16) {
         // Čísla odkazů ani výběr by přes obrázek nebyly vidět, tak ho na chvíli nahradí popisek.
         let show = matches!(self.mode, Mode::Normal | Mode::Prefix(_) | Mode::Prompt(_));
-        let scroll = self.tab.view.scroll;
+        let scroll = self.tabs.view().scroll;
         let bottom = scroll + self.area.height as usize;
-        for p in &self.tab.view.layout.pictures {
+        for p in &self.tabs.view().layout.pictures {
             let x = left.saturating_add(p.col as u16);
             if p.line >= bottom || p.line + p.rows <= scroll || x >= self.area.right() {
                 continue;
@@ -160,7 +160,7 @@ impl App {
             let first = p.line.max(scroll);
             let y = self.area.y + (first - scroll) as u16;
             let shown = (p.line + p.rows).min(bottom) - first;
-            if p.item.is_some() && p.item == self.tab.view.focus && x > 0 {
+            if p.item.is_some() && p.item == self.tabs.view().focus && x > 0 {
                 for row in 0..shown as u16 {
                     buf.set_string(x - 1, y + row, "▐", Style::new().fg(Color::Yellow));
                 }
@@ -182,9 +182,9 @@ impl App {
     }
 
     fn draw_tabs(&self, buf: &mut Buffer, area: Rect) {
-        let tabs: Vec<&Tab> = self.tabs().collect();
-        for (i, x, w) in self.tab_bar(area.width) {
-            let style = if i == self.current {
+        let tabs: Vec<&Tab> = self.tabs.iter().collect();
+        for (i, x, w) in self.tabs.bar(area.width) {
+            let style = if i == self.tabs.index() {
                 Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
             } else {
                 Style::new().fg(Color::Gray)
@@ -198,10 +198,10 @@ impl App {
     }
 
     fn draw_header(&self, buf: &mut Buffer, area: Rect) {
-        let page = &self.tab.view.page;
+        let page = &self.tabs.view().page;
         let star = if self.bookmarks.contains(page.url.as_str()) { "★ " } else { "" };
         let js = if page.request.js { "[JS] " } else { "" };
-        let reading = if self.tab.view.article.is_some() { "[Čtení] " } else { "" };
+        let reading = if self.tabs.view().article.is_some() { "[Čtení] " } else { "" };
         let title = if page.title.is_empty() { "(bez názvu)" } else { &page.title };
         let bold = Style::new().add_modifier(Modifier::BOLD);
         let title = shorten(&format!("{reading}{js}{star}{title}"), (area.width as usize * 3 / 5).saturating_sub(4));
@@ -223,13 +223,13 @@ impl App {
                 PromptKind::NewTab => "Nový panel – adresa nebo hledání: ".to_string(),
                 PromptKind::Search => "/".to_string(),
                 PromptKind::Field(i) => {
-                    let f = &self.tab.view.page.fields[i];
+                    let f = &self.tabs.view().page.fields[i];
                     let name = if f.label.is_empty() { clean(&f.name) } else { f.label.clone() };
                     let hint = if f.kind == Kind::TextArea { " (Alt+Enter = nový řádek)" } else { "" };
                     format!("{}{hint}: ", shorten(&name, width / 4))
                 }
             };
-            let secret = matches!(p.kind, PromptKind::Field(i) if self.tab.view.page.fields[i].kind == Kind::Password);
+            let secret = matches!(p.kind, PromptKind::Field(i) if self.tabs.view().page.fields[i].kind == Kind::Password);
             let show = |c: char| if secret { '•' } else if c == '\n' { '⏎' } else { c };
             let bold = Style::new().add_modifier(Modifier::BOLD);
             let end = area.right() - 3;
@@ -254,9 +254,9 @@ impl App {
             return Some(x + used as u16);
         }
 
-        let lines = self.tab.view.layout.lines.len();
+        let lines = self.tabs.view().layout.lines.len();
         let max = lines.saturating_sub(self.height());
-        let percent = (self.tab.view.scroll * 100).checked_div(max);
+        let percent = (self.tabs.view().scroll * 100).checked_div(max);
         let position = percent.map_or_else(|| "vše".to_string(), |p| format!("{p} %"));
         let start = area.right() - position.width() as u16 - 4;
         let dim = Style::new().fg(Color::DarkGray);
@@ -272,16 +272,16 @@ impl App {
                 _ => "y zkopírovat adresu stránky",
             };
             (format!("{first}:  {keys}"), Style::new().add_modifier(Modifier::BOLD))
-        } else if let Some(l) = &self.tab.loading {
+        } else if let Some(l) = &self.tabs.current().loading {
             let frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
             let tick = l.since.elapsed().as_millis() as usize / 80 % frames.len();
             (format!("{} Načítám{} {}  (Esc zruší)", frames[tick], if l.request.js { " přes Firefox" } else { "" }, l.request.url), Style::new().fg(Color::Yellow))
         } else if let Some(m) = &self.message {
             (m.clone(), Style::new().fg(Color::Yellow))
         } else {
-            match self.tab.view.focus.map(|i| &self.tab.view.layout.items[i]) {
+            match self.tabs.view().focus.map(|i| &self.tabs.view().layout.items[i]) {
                 Some(Item::Link(href)) => {
-                    let url = self.tab.view.page.resolve(href).map_or_else(|| clean(href), |u| u.to_string());
+                    let url = self.tabs.view().page.resolve(href).map_or_else(|| clean(href), |u| u.to_string());
                     (url, Style::new().fg(Color::Blue))
                 }
                 Some(Item::Media { kind: Media::Document, .. }) => ("Enter otevře, gx použije výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
@@ -298,7 +298,7 @@ impl App {
     }
 
     fn draw_select(&self, buf: &mut Buffer, field: usize, index: usize) {
-        let Kind::Select(options) = &self.tab.view.page.fields[field].kind else { return };
+        let Kind::Select(options) = &self.tabs.view().page.fields[field].kind else { return };
         let widest = options.iter().map(|o| o.1.width()).max().unwrap_or(0);
         let w = (widest as u16).saturating_add(4).max(12).min(self.area.width);
         let h = (options.len().min(1000) as u16 + 2).min(self.area.height);

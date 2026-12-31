@@ -44,6 +44,11 @@ impl View {
         Self { page, layout, look, article, width, images: images.version, scroll: 0, focus: None }
     }
 
+    /// Rozvrhne stránku znovu, protože se změnil její obsah.
+    pub(super) fn refresh(&mut self, images: &Store) {
+        self.relayout(self.look, images);
+    }
+
     pub(super) fn relayout(&mut self, look: Look, images: &Store) {
         let before = self.article.is_some();
         if look.reader != self.look.reader {
@@ -129,9 +134,9 @@ impl App {
 
     fn toggle_reader(&mut self) {
         self.reader = !self.reader;
-        self.redraw |= !self.tab.view.layout.pictures.is_empty();
+        self.redraw |= !self.tabs.view().layout.pictures.is_empty();
         self.fit();
-        self.message = Some(match (self.reader, self.tab.view.article.is_some()) {
+        self.message = Some(match (self.reader, self.tabs.view().article.is_some()) {
             (true, true) => "Režim čtení zapnutý",
             (true, false) => "Režim čtení zapnutý, na této stránce ale článek není",
             (false, _) => "Režim čtení vypnutý",
@@ -164,7 +169,7 @@ impl App {
                 if show == Show::Text && self.text_only() {
                     show = next(show);
                 }
-                self.redraw |= !self.tab.view.layout.pictures.is_empty();
+                self.redraw |= !self.tabs.view().layout.pictures.is_empty();
                 self.images.show = show;
                 self.images.version += 1;
                 self.message = Some(format!("Obrázky {}", setting.value(show as usize)));
@@ -185,48 +190,48 @@ impl App {
 
     pub(super) fn fit(&mut self) {
         let look = self.look();
-        if self.tab.view.look != look || self.tab.view.images != self.images.version {
-            self.tab.view.relayout(look, &self.images);
+        if self.tabs.view().look != look || self.tabs.view().images != self.images.version {
+            self.tabs.view_mut().relayout(look, &self.images);
         }
         if self.images.show != Show::Nothing {
-            self.images.request(&self.tab.view.layout.wanted, &self.tab.view.page.url);
+            self.images.request(&self.tabs.view().layout.wanted, &self.tabs.view().page.url);
         }
         self.clamp();
     }
 
     pub(super) fn clamp(&mut self) {
-        let max = self.tab.view.layout.lines.len().saturating_sub(self.height());
-        self.tab.view.scroll = self.tab.view.scroll.min(max);
+        let max = self.tabs.view().layout.lines.len().saturating_sub(self.height());
+        self.tabs.view_mut().scroll = self.tabs.view().scroll.min(max);
     }
 
     pub(super) fn scroll(&mut self, delta: isize) {
-        self.tab.view.scroll = self.tab.view.scroll.saturating_add_signed(delta);
+        self.tabs.view_mut().scroll = self.tabs.view().scroll.saturating_add_signed(delta);
         self.clamp();
     }
 
     fn reveal(&mut self, line: usize) {
         let h = self.height();
-        if line < self.tab.view.scroll || line >= self.tab.view.scroll + h {
-            self.tab.view.scroll = line.saturating_sub(h / 3);
+        if line < self.tabs.view().scroll || line >= self.tabs.view().scroll + h {
+            self.tabs.view_mut().scroll = line.saturating_sub(h / 3);
             self.clamp();
         }
     }
 
     fn visible(&self, line: usize) -> bool {
-        (self.tab.view.scroll..self.tab.view.scroll + self.height()).contains(&line)
+        (self.tabs.view().scroll..self.tabs.view().scroll + self.height()).contains(&line)
     }
 
     /// Prvky na obrazovce v pořadí, v jakém dostanou čísla.
     pub(super) fn visible_items(&self) -> Vec<usize> {
-        let positions = &self.tab.view.layout.positions;
+        let positions = &self.tabs.view().layout.positions;
         (0..positions.len()).filter(|&i| positions[i].is_some_and(|(y, _)| self.visible(y))).collect()
     }
 
     pub(super) fn move_focus(&mut self, forward: bool) {
-        let positions = &self.tab.view.layout.positions;
-        let current = self.tab.view.focus.filter(|&i| positions[i].is_some_and(|(y, _)| self.visible(y)));
+        let positions = &self.tabs.view().layout.positions;
+        let current = self.tabs.view().focus.filter(|&i| positions[i].is_some_and(|(y, _)| self.visible(y)));
         let shown = |i: &usize| positions[*i].is_some();
-        let top = self.tab.view.scroll;
+        let top = self.tabs.view().scroll;
         let bottom = top + self.height();
         let next = match (current, forward) {
             (Some(i), true) => (i + 1..positions.len()).find(shown),
@@ -241,10 +246,10 @@ impl App {
 
     /// Vybere prvek a posune stránku tak, aby byl vidět.
     pub(super) fn focus(&mut self, item: usize) {
-        let line = self.tab.view.layout.positions[item].map_or(0, |p| p.0);
+        let line = self.tabs.view().layout.positions[item].map_or(0, |p| p.0);
         // Pole v rámečku má tři řádky a vidět musí být celé.
-        let last = if matches!(self.tab.view.layout.items[item], Item::Field(_)) { line + 2 } else { line };
-        self.tab.view.focus = Some(item);
+        let last = if matches!(self.tabs.view().layout.items[item], Item::Field(_)) { line + 2 } else { line };
+        self.tabs.view_mut().focus = Some(item);
         self.reveal(last);
         self.reveal(line);
     }
@@ -253,11 +258,11 @@ impl App {
         if self.search.is_empty() {
             return;
         }
-        let lines = &self.tab.view.layout.lines;
+        let lines = &self.tabs.view().layout.lines;
         let n = lines.len();
         let hit = |i: &usize| !matches(&line_text(&lines[*i]), &self.search).is_empty();
         // Hledá se od horního okraje; po posunu je nalezený řádek právě tam.
-        let at = self.tab.view.scroll;
+        let at = self.tabs.view().scroll;
         let found = if forward {
             let first = if include_current { 0 } else { 1 };
             (first..n + first).map(|d| (at + d) % n.max(1)).find(hit)
@@ -266,10 +271,10 @@ impl App {
         };
         match found {
             Some(line) => {
-                let before = self.tab.view.scroll;
-                self.tab.view.scroll = line;
+                let before = self.tabs.view().scroll;
+                self.tabs.view_mut().scroll = line;
                 self.clamp();
-                if before == self.tab.view.scroll && !include_current {
+                if before == self.tabs.view().scroll && !include_current {
                     self.message = Some("Další výskyty jsou už na obrazovce".into());
                 }
             }

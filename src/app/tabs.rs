@@ -67,6 +67,14 @@ impl Tab {
         }
     }
 
+    /// Přejde na předchozí nebo následující stránku. Vrací `false`, když tam žádná není.
+    fn step_history(&mut self, back: bool) -> bool {
+        let (from, to) = if back { (&mut self.back, &mut self.forward) } else { (&mut self.forward, &mut self.back) };
+        let Some(view) = from.pop() else { return false };
+        to.push(std::mem::replace(&mut self.view, view));
+        true
+    }
+
     pub(super) fn title(&self) -> &str {
         match &self.loading {
             Some(l) => l.request.url.host_str().unwrap_or("Načítám"),
@@ -76,11 +84,81 @@ impl Tab {
     }
 }
 
-impl App {
-    pub(super) fn tabs(&self) -> impl Iterator<Item = &Tab> {
-        self.tabs.iter().map(|t| t.as_ref().unwrap_or(&self.tab))
+/// Otevřené panely. Aspoň jeden existuje vždycky.
+pub(super) struct Tabs {
+    list: Vec<Tab>,
+    /// Pořadí panelu na obrazovce.
+    current: usize,
+    closed: Vec<Tab>,
+}
+
+impl Tabs {
+    pub(super) fn new(tab: Tab) -> Self {
+        Self { list: vec![tab], current: 0, closed: Vec::new() }
     }
 
+    /// Panel na obrazovce.
+    pub(super) fn current(&self) -> &Tab {
+        &self.list[self.current]
+    }
+
+    pub(super) fn current_mut(&mut self) -> &mut Tab {
+        &mut self.list[self.current]
+    }
+
+    /// Stránka na obrazovce.
+    pub(super) fn view(&self) -> &View {
+        &self.current().view
+    }
+
+    pub(super) fn view_mut(&mut self) -> &mut View {
+        &mut self.current_mut().view
+    }
+
+    /// Pořadí panelu na obrazovce.
+    pub(super) fn index(&self) -> usize {
+        self.current
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    pub(super) fn iter(&self) -> impl Iterator<Item = &Tab> {
+        self.list.iter()
+    }
+
+    pub(super) fn loading(&self) -> bool {
+        self.list.iter().any(|t| t.loading.is_some())
+    }
+
+    /// Panel, který čeká na odpověď s tímto číslem.
+    pub(super) fn waiting_for(&mut self, id: u64) -> Option<&mut Tab> {
+        self.list.iter_mut().find(|t| t.loading.as_ref().is_some_and(|l| l.id == id))
+    }
+
+    /// Zavře panel na obrazovce. Na jeho místo přijde následující, za posledním předchozí.
+    fn close(&mut self) {
+        let mut tab = self.list.remove(self.current);
+        self.current = self.current.min(self.list.len() - 1);
+        tab.loading = None;
+        self.closed.push(tab);
+        if self.closed.len() > MAX_CLOSED {
+            self.closed.remove(0);
+        }
+    }
+
+    /// Kde na liště leží který panel: pořadí, sloupec a šířka.
+    pub(super) fn bar(&self, width: u16) -> Vec<(usize, u16, u16)> {
+        let n = self.list.len();
+        let each = (width as usize / n).clamp(10, 26).min(width.max(1) as usize);
+        let fits = (width as usize / each).max(1);
+        let first = (self.current + 1).saturating_sub(fits);
+        (first..n).take(fits).enumerate().map(|(i, tab)| (tab, (i * each) as u16, each as u16)).collect()
+    }
+}
+
+impl App {
     pub(super) fn open_tab(&mut self, request: Request, background: bool) {
         self.message = None;
         // Ukázkové PDF není stránka, panel by zůstal prázdný.
@@ -99,7 +177,7 @@ impl App {
     }
 
     fn add_tab(&mut self, tab: Tab, background: bool) {
-        self.tabs.push(Some(tab));
+        self.tabs.list.push(tab);
         if background {
             self.message = Some(format!("Otevřeno v panelu {}", self.tabs.len()));
         } else {
@@ -108,63 +186,43 @@ impl App {
     }
 
     pub(super) fn switch(&mut self, to: usize) {
-        let Some(next) = self.tabs.get_mut(to).and_then(Option::take) else { return };
-        let old = self.activate_tab(next);
-        self.tabs[self.current] = Some(old);
-        self.current = to;
+        if to != self.tabs.current && to < self.tabs.len() {
+            self.change_tab(|tabs| tabs.current = to);
+        }
     }
 
-    /// Vymění panel na obrazovce a vrátí ten předchozí.
-    fn activate_tab(&mut self, tab: Tab) -> Tab {
+    /// Ukáže jiný panel. Který to bude, určí `change`.
+    fn change_tab(&mut self, change: impl FnOnce(&mut Tabs)) {
         self.mode = Mode::Normal;
         self.message = None;
-        self.redraw |= !self.tab.view.layout.pictures.is_empty();
+        self.redraw |= !self.tabs.view().layout.pictures.is_empty();
         self.images.new_page();
-        let old = std::mem::replace(&mut self.tab, tab);
+        change(&mut self.tabs);
         self.fit();
-        old
     }
 
     pub(super) fn step_tab(&mut self, forward: bool) {
         let n = self.tabs.len();
-        self.switch((self.current + if forward { 1 } else { n - 1 }) % n);
+        self.switch((self.tabs.current + if forward { 1 } else { n - 1 }) % n);
     }
 
     pub(super) fn close_tab(&mut self) {
         if self.tabs.len() == 1 {
             self.message = Some("Poslední panel. Pavouka ukončíš klávesou q".into());
-            return;
-        }
-        self.tabs.remove(self.current);
-        self.current = self.current.min(self.tabs.len() - 1);
-        if let Some(next) = self.tabs[self.current].take() {
-            let mut old = self.activate_tab(next);
-            old.loading = None;
-            self.closed.push(old);
-            if self.closed.len() > MAX_CLOSED {
-                self.closed.remove(0);
-            }
+        } else {
+            self.change_tab(Tabs::close);
         }
     }
 
     pub(super) fn reopen_tab(&mut self) {
-        match self.closed.pop() {
+        match self.tabs.closed.pop() {
             Some(tab) => self.add_tab(tab, false),
             None => self.message = Some("Žádný zavřený panel".into()),
         }
     }
 
-    /// Kde na liště leží který panel: pořadí, sloupec a šířka.
-    pub(super) fn tab_bar(&self, width: u16) -> Vec<(usize, u16, u16)> {
-        let n = self.tabs.len();
-        let each = (width as usize / n).clamp(10, 26).min(width.max(1) as usize);
-        let fits = (width as usize / each).max(1);
-        let first = (self.current + 1).saturating_sub(fits);
-        (first..n).take(fits).enumerate().map(|(i, tab)| (tab, (i * each) as u16, each as u16)).collect()
-    }
-
     pub(super) fn open_in_background(&mut self, item: usize) {
-        match self.tab.view.layout.items[item].clone() {
+        match self.tabs.view().layout.items[item].clone() {
             Item::Link(href) => match self.link_target(&href) {
                 Ok(url) => self.open_tab(Request::get(url), true),
                 Err(e) => self.message = Some(e),
@@ -183,25 +241,24 @@ impl App {
         if !keep {
             self.mode = Mode::Normal;
         }
-        self.redraw |= !self.tab.view.layout.pictures.is_empty();
+        self.redraw |= !self.tabs.view().layout.pictures.is_empty();
         self.images.new_page();
         let look = self.look();
-        self.tab.show(page, nav, look, &self.images);
+        self.tabs.current_mut().show(page, nav, look, &self.images);
         self.clamp();
     }
 
     pub(super) fn history(&mut self, back: bool) {
-        self.tab.loading = None;
         self.message = None;
-        let (from, to) = if back { (&mut self.tab.back, &mut self.tab.forward) } else { (&mut self.tab.forward, &mut self.tab.back) };
-        match from.pop() {
-            Some(view) => {
-                self.redraw |= !self.tab.view.layout.pictures.is_empty();
-                to.push(std::mem::replace(&mut self.tab.view, view));
-                self.images.new_page();
-                self.fit();
-            }
-            None => self.message = Some(if back { "Historie je na začátku" } else { "Dál už nic není" }.into()),
+        let tab = self.tabs.current_mut();
+        tab.loading = None;
+        let pictures = !tab.view.layout.pictures.is_empty();
+        if tab.step_history(back) {
+            self.redraw |= pictures;
+            self.images.new_page();
+            self.fit();
+        } else {
+            self.message = Some(if back { "Historie je na začátku" } else { "Dál už nic není" }.into());
         }
     }
 }
