@@ -5,8 +5,7 @@
 
 use std::io::{BufRead, BufReader, ErrorKind};
 use std::net::TcpStream;
-use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,6 +18,7 @@ use tungstenite::{Message, WebSocket};
 use url::Url;
 
 use crate::net::Response;
+use crate::platform;
 use crate::storage;
 
 /// Po této době bez použití se Firefox ukončí, aby nezabíral paměť.
@@ -168,33 +168,14 @@ impl Firefox {
         let prefs = format!("{PREFS}user_pref(\"browser.download.dir\", {dir});\n");
         std::fs::write(profile.join("user.js"), prefs).map_err(fail)?;
 
-        let mut command = Command::new(firefox_program());
+        let mut command = Command::new(platform::firefox_program());
         command
             .args(["--headless", "--no-remote", "--remote-debugging-port=0", "--profile"])
             .arg(&profile)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .process_group(0);
-        // Firefox i s vlastním profilem čte profiles.ini uživatele. K datům jiných aplikací ale macOS
-        // terminál bez povolení nepustí a Firefox by skončil, proto dostane jednorázový domov.
-        #[cfg(target_os = "macos")]
-        {
-            let home = profile.join("home");
-            std::fs::create_dir_all(home.join("Library/Application Support")).map_err(fail)?;
-            command.env("CFFIXED_USER_HOME", home);
-        }
-        // SAFETY: mezi fork a exec se volá jen prctl, což je bezpečné systémové volání.
-        #[cfg(target_os = "linux")]
-        unsafe {
-            command.pre_exec(|| {
-                // Firefox skončí, i když Pavouka zabije třeba zavření terminálu.
-                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
+            .stderr(Stdio::piped());
+        platform::isolate_firefox(&mut command, &profile).map_err(fail)?;
         let child = command.spawn().map_err(|e| {
             let _ = std::fs::remove_dir_all(&profile);
             if e.kind() == ErrorKind::NotFound { "Firefox není nainstalovaný".to_string() } else { fail(e) }
@@ -337,17 +318,4 @@ fn check(cancel: &AtomicBool, deadline: Instant) -> Result<(), String> {
     } else {
         Ok(())
     }
-}
-
-/// Na macOS Firefox nebývá v PATH, proto se nejdřív hledá mezi aplikacemi.
-fn firefox_program() -> PathBuf {
-    #[cfg(target_os = "macos")]
-    {
-        const APP: &str = "Applications/Firefox.app/Contents/MacOS/firefox";
-        let home = directories::BaseDirs::new().map(|d| d.home_dir().join(APP));
-        if let Some(path) = [Some(Path::new("/").join(APP)), home].into_iter().flatten().find(|p| p.exists()) {
-            return path;
-        }
-    }
-    PathBuf::from("firefox")
 }

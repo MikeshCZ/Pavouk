@@ -10,12 +10,10 @@ use super::App;
 use super::tabs::Nav;
 use crate::net::{self, Request};
 use crate::page::clean;
+use crate::platform::OPENER;
 use crate::player::{self, Playback, Window};
 use crate::render::{Item, Media};
 use crate::youtube;
-
-/// Příkaz, který otevře adresu ve výchozí aplikaci.
-const OPENER: &str = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
 
 impl App {
     /// Přehraje zvuk nebo video přes `mpv` a dokument ukáže v `tdf`. Když chybí, otevře výchozí aplikaci.

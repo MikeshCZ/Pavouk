@@ -1,0 +1,80 @@
+//! Vše, co se mezi systémy liší nebo na Windows nejde stejně: práva souborů, procesy a signály.
+
+use std::fs::{DirBuilder, File, OpenOptions};
+use std::io;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Příkaz, který otevře adresu ve výchozí aplikaci.
+pub const OPENER: &str = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+
+/// Otevře pro zápis prázdný soubor, který smí číst jen vlastník.
+pub fn private_file(path: &Path) -> io::Result<File> {
+    OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)
+}
+
+/// Vytvoří složku i s nadřazenými, dovnitř smí jen vlastník.
+pub fn private_dir(path: &Path) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(path)
+}
+
+pub fn process_exists(pid: i32) -> bool {
+    // SAFETY: signál 0 nic neposílá, jen ověří, že proces existuje.
+    let sent = unsafe { libc::kill(pid, 0) } == 0;
+    // EPERM znamená, že proces běží, ale patří někomu jinému.
+    sent || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// Po dobu práce s jiným programem v terminálu Pavouka neukončí Ctrl+C.
+/// Dostane ho celá skupina procesů, ukončit má ale jen spuštěný program. Ten si obsluhu vrátí na výchozí.
+pub fn ignoring_interrupt<T>(work: impl FnOnce() -> T) -> T {
+    extern "C" fn ignore(_: libc::c_int) {}
+    let handler = ignore as extern "C" fn(libc::c_int);
+    let before = unsafe { libc::signal(libc::SIGINT, handler as libc::sighandler_t) };
+    let result = work();
+    if before != libc::SIG_ERR {
+        unsafe { libc::signal(libc::SIGINT, before) };
+    }
+    result
+}
+
+/// Na macOS Firefox nebývá v PATH, proto se nejdřív hledá mezi aplikacemi.
+pub fn firefox_program() -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        const APP: &str = "Applications/Firefox.app/Contents/MacOS/firefox";
+        let home = directories::BaseDirs::new().map(|d| d.home_dir().join(APP));
+        if let Some(path) = [Some(Path::new("/").join(APP)), home].into_iter().flatten().find(|p| p.exists()) {
+            return path;
+        }
+    }
+    PathBuf::from("firefox")
+}
+
+/// Oddělí Firefox od terminálu i od profilů uživatele. `profile` je jeho jednorázová složka.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub fn isolate_firefox(command: &mut Command, profile: &Path) -> io::Result<()> {
+    command.process_group(0);
+    // Firefox i s vlastním profilem čte profiles.ini uživatele. K datům jiných aplikací ale macOS
+    // terminál bez povolení nepustí a Firefox by skončil, proto dostane jednorázový domov.
+    #[cfg(target_os = "macos")]
+    {
+        let home = profile.join("home");
+        std::fs::create_dir_all(home.join("Library/Application Support"))?;
+        command.env("CFFIXED_USER_HOME", home);
+    }
+    // SAFETY: mezi fork a exec se volá jen prctl, což je bezpečné systémové volání.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        command.pre_exec(|| {
+            // Firefox skončí, i když Pavouka zabije třeba zavření terminálu.
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Ok(())
+}

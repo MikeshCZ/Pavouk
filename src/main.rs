@@ -7,6 +7,7 @@ mod js;
 mod net;
 mod page;
 mod pages;
+mod platform;
 mod player;
 mod reader;
 mod render;

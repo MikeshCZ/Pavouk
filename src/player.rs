@@ -1,9 +1,7 @@
 //! Zvuk a video přes `mpv` a dokumenty přes `tdf` přímo v terminálu.
 
 use std::ffi::OsString;
-use std::fs::DirBuilder;
 use std::io::{self, Write};
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
@@ -17,6 +15,7 @@ use ratatui::layout::Rect;
 use ratatui_image::picker::ProtocolType;
 use url::Url;
 
+use crate::platform;
 use crate::render::{Media, truecolor};
 use crate::storage;
 
@@ -163,7 +162,7 @@ pub fn save(url: &Url, data: &[u8]) -> Result<OsString, String> {
         let dirs = storage::dirs().ok_or_else(|| io::Error::other("neznámý domovský adresář"))?;
         storage::remove_stale(dirs.cache_dir(), "pdf-");
         let dir = dirs.cache_dir().join(format!("pdf-{}", std::process::id()));
-        DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+        platform::private_dir(&dir)?;
         let path = dir.join(file_name(url));
         std::fs::write(&path, data)?;
         Ok(path)
@@ -218,14 +217,7 @@ fn installed(name: &str) -> bool {
 
 /// Předá terminál jinému programu a počká, až skončí. Volající pak musí celou obrazovku překreslit.
 pub fn play(playback: &Playback) -> Result<(), String> {
-    // Ctrl+C dostane celá skupina procesů, ukončit má ale jen spuštěný program. Ten si obsluhu vrátí na výchozí.
-    extern "C" fn ignore(_: libc::c_int) {}
-    let handler = ignore as extern "C" fn(libc::c_int);
-    let before = unsafe { libc::signal(libc::SIGINT, handler as libc::sighandler_t) };
-    let result = hand_over(playback);
-    if before != libc::SIG_ERR {
-        unsafe { libc::signal(libc::SIGINT, before) };
-    }
+    let result = platform::ignoring_interrupt(|| hand_over(playback));
     if let Some(dir) = Path::new(&playback.target).parent().filter(|_| playback.temporary) {
         let _ = std::fs::remove_dir_all(dir);
     }
