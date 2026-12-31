@@ -3,14 +3,13 @@
 use ratatui::crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
-use unicode_width::UnicodeWidthStr;
 
 use super::App;
 use super::tabs::Nav;
+use super::view::Found;
 use crate::net::{self, Request};
 use crate::page::Kind;
 use crate::pages::about;
-use crate::render::Line;
 use crate::settings::Setting;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -115,13 +114,13 @@ impl App {
         self.message = None;
         let clearing = std::mem::take(&mut self.clearing);
         let resending = std::mem::take(&mut self.resending);
-        let page = self.height().saturating_sub(2).max(1) as isize;
+        let page = self.tabs.view().step();
         match key.code {
             KeyCode::Char('l') if ctrl => self.prompt(PromptKind::Address, ""),
-            KeyCode::Char('f') if ctrl => self.scroll(page),
-            KeyCode::Char('b') if ctrl => self.scroll(-page),
-            KeyCode::Char('d') if ctrl => self.scroll(page / 2),
-            KeyCode::Char('u') if ctrl => self.scroll(-page / 2),
+            KeyCode::Char('f') if ctrl => self.tabs.view_mut().scroll_by(page),
+            KeyCode::Char('b') if ctrl => self.tabs.view_mut().scroll_by(-page),
+            KeyCode::Char('d') if ctrl => self.tabs.view_mut().scroll_by(page / 2),
+            KeyCode::Char('u') if ctrl => self.tabs.view_mut().scroll_by(-page / 2),
             KeyCode::Char('t') if ctrl => self.prompt(PromptKind::NewTab, ""),
             KeyCode::Char('w') if ctrl => self.close_tab(),
             KeyCode::PageDown if ctrl => self.step_tab(true),
@@ -131,27 +130,25 @@ impl App {
             }
             KeyCode::Char(_) if ctrl || key.modifiers.contains(KeyModifiers::ALT) => {}
             KeyCode::Char('q') => self.quit = true,
-            KeyCode::Char('j') | KeyCode::Down => self.scroll(1),
-            KeyCode::Char('k') | KeyCode::Up => self.scroll(-1),
-            KeyCode::Char('d') => self.scroll(page / 2),
-            KeyCode::Char('u') => self.scroll(-page / 2),
-            KeyCode::Char(' ') | KeyCode::PageDown => self.scroll(page),
-            KeyCode::PageUp => self.scroll(-page),
+            KeyCode::Char('j') | KeyCode::Down => self.tabs.view_mut().scroll_by(1),
+            KeyCode::Char('k') | KeyCode::Up => self.tabs.view_mut().scroll_by(-1),
+            KeyCode::Char('d') => self.tabs.view_mut().scroll_by(page / 2),
+            KeyCode::Char('u') => self.tabs.view_mut().scroll_by(-page / 2),
+            KeyCode::Char(' ') | KeyCode::PageDown => self.tabs.view_mut().scroll_by(page),
+            KeyCode::PageUp => self.tabs.view_mut().scroll_by(-page),
             KeyCode::Char(first @ ('g' | 'z' | 'y')) => self.mode = Mode::Prefix(first),
             KeyCode::Home => self.tabs.view_mut().scroll = 0,
             KeyCode::Char('G') | KeyCode::End => {
-                self.tabs.view_mut().scroll = usize::MAX;
-                self.clamp();
+                self.tabs.view_mut().scroll_to(usize::MAX);
             }
             KeyCode::Char('m') => match self.tabs.view().layout.main {
                 Some(line) => {
-                    self.tabs.view_mut().scroll = line;
-                    self.clamp();
+                    self.tabs.view_mut().scroll_to(line);
                 }
                 None => self.message = Some("Stránka nemá vyznačený hlavní obsah".into()),
             },
-            KeyCode::Tab => self.move_focus(true),
-            KeyCode::BackTab => self.move_focus(false),
+            KeyCode::Tab => self.tabs.view_mut().move_focus(true),
+            KeyCode::BackTab => self.tabs.view_mut().move_focus(false),
             KeyCode::Enter => self.activate(),
             KeyCode::Char('h' | 'H') | KeyCode::Left | KeyCode::Backspace => self.history(true),
             KeyCode::Char('l' | 'L') | KeyCode::Right => self.history(false),
@@ -183,7 +180,7 @@ impl App {
                 self.clearing = true;
                 self.message = Some("Smazat všechny cookies a odhlásit se ze všech webů? Potvrď znovu C".into());
             }
-            KeyCode::Char('f' | 'F') if self.visible_items().is_empty() => {
+            KeyCode::Char('f' | 'F') if self.tabs.view().visible_items().is_empty() => {
                 self.message = Some("Na obrazovce není žádný odkaz".into());
             }
             KeyCode::Char(c @ ('f' | 'F')) => self.mode = Mode::Hints { typed: String::new(), new_tab: c == 'F' },
@@ -260,7 +257,7 @@ impl App {
     }
 
     fn key_hints(&mut self, key: KeyEvent) {
-        let items = self.visible_items();
+        let items = self.tabs.view().visible_items();
         let Mode::Hints { typed, new_tab } = &mut self.mode else { return };
         let new_tab = *new_tab;
         let mut confirm = false;
@@ -343,6 +340,17 @@ impl App {
         }
     }
 
+    fn find(&mut self, forward: bool, include_current: bool) {
+        if self.search.is_empty() {
+            return;
+        }
+        match self.tabs.view_mut().find(&self.search, forward, include_current) {
+            Found::Moved => {}
+            Found::AlreadyVisible => self.message = Some("Další výskyty jsou už na obrazovce".into()),
+            Found::Nowhere => self.message = Some(format!("„{}“ na stránce není", self.search)),
+        }
+    }
+
     fn confirm(&mut self, kind: PromptKind, text: String) {
         match kind {
             PromptKind::Command if text.trim() == "q" => self.quit = true,
@@ -367,7 +375,7 @@ impl App {
                 if f.kind != Kind::TextArea && f.form.is_some() && self.tabs.view().page.text_inputs(i) == 1 {
                     self.submit(i);
                 } else {
-                    self.move_focus(true);
+                    self.tabs.view_mut().move_focus(true);
                 }
             }
         }
@@ -385,8 +393,8 @@ impl App {
             return;
         }
         match mouse.kind {
-            MouseEventKind::ScrollDown => self.scroll(3),
-            MouseEventKind::ScrollUp => self.scroll(-3),
+            MouseEventKind::ScrollDown => self.tabs.view_mut().scroll_by(3),
+            MouseEventKind::ScrollUp => self.tabs.view_mut().scroll_by(-3),
             MouseEventKind::Down(MouseButton::Left) if self.tab_row.contains((mouse.column, mouse.row).into()) => {
                 let column = mouse.column - self.tab_row.x;
                 let bar = self.tabs.bar(self.tab_row.width);
@@ -401,8 +409,7 @@ impl App {
                 }
                 let y = self.tabs.view().scroll + (mouse.row - self.area.y) as usize;
                 let column = (mouse.column - left) as usize;
-                let hit = self.tabs.view().layout.lines.get(y).and_then(|line| item_at(line, column));
-                if let Some(item) = hit {
+                if let Some(item) = self.tabs.view().item_at(y, column) {
                     self.message = None;
                     if button == MouseButton::Middle {
                         return self.open_in_background(item);
@@ -414,15 +421,4 @@ impl App {
             _ => {}
         }
     }
-}
-
-fn item_at(line: &Line, column: usize) -> Option<usize> {
-    let mut x = 0;
-    for span in line {
-        x += span.text.width();
-        if column < x {
-            return span.item;
-        }
-    }
-    None
 }

@@ -170,7 +170,7 @@ impl App {
         let message = [bookmarks_warning, cookies_warning, settings_warning].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
         let mut app = Self {
             agent,
-            tabs: Tabs::new(Tab::new(View::new(page, Look { width: 80, reader_width: 80, reader: false }, &images))),
+            tabs: Tabs::new(Tab::new(View::new(page, Look { width: 80, reader_width: 80, reader: false, height: 1 }, &images))),
             images,
             cookies,
             clearing: false,

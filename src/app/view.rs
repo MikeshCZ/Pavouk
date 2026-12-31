@@ -1,7 +1,7 @@
 //! Zobrazená stránka: rozvržení, posun, výběr prvku a hledání.
 
 use ratatui_image::picker::ProtocolType;
-use unicode_width::UnicodeWidthChar;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use url::Url;
 
 use super::App;
@@ -21,6 +21,8 @@ pub(super) struct Look {
     pub(super) width: usize,
     pub(super) reader_width: usize,
     pub(super) reader: bool,
+    /// Kolik řádků stránky se vejde na obrazovku.
+    pub(super) height: usize,
 }
 
 pub(super) struct View {
@@ -92,6 +94,127 @@ impl View {
             Item::Link(_) | Item::Media { .. } => None,
         }
     }
+
+    // ---- posun ----
+
+    /// O kolik řádků posouvá skok o stránku. Dva zůstanou vidět, ať se neztratí souvislost.
+    pub(super) fn step(&self) -> isize {
+        self.look.height.saturating_sub(2).max(1) as isize
+    }
+
+    pub(super) fn clamp(&mut self) {
+        let max = self.layout.lines.len().saturating_sub(self.look.height);
+        self.scroll = self.scroll.min(max);
+    }
+
+    pub(super) fn scroll_to(&mut self, line: usize) {
+        self.scroll = line;
+        self.clamp();
+    }
+
+    pub(super) fn scroll_by(&mut self, delta: isize) {
+        self.scroll_to(self.scroll.saturating_add_signed(delta));
+    }
+
+    /// Posune stránku, jen když řádek není vidět.
+    fn reveal(&mut self, line: usize) {
+        if !self.visible(line) {
+            self.scroll_to(line.saturating_sub(self.look.height / 3));
+        }
+    }
+
+    fn visible(&self, line: usize) -> bool {
+        (self.scroll..self.scroll + self.look.height).contains(&line)
+    }
+
+    // ---- výběr prvku ----
+
+    /// Prvky na obrazovce v pořadí, v jakém dostanou čísla.
+    pub(super) fn visible_items(&self) -> Vec<usize> {
+        let positions = &self.layout.positions;
+        (0..positions.len()).filter(|&i| positions[i].is_some_and(|(y, _)| self.visible(y))).collect()
+    }
+
+    /// Prvek na řádku a sloupci stránky.
+    pub(super) fn item_at(&self, line: usize, column: usize) -> Option<usize> {
+        let mut x = 0;
+        for span in self.layout.lines.get(line)? {
+            x += span.text.width();
+            if column < x {
+                return span.item;
+            }
+        }
+        None
+    }
+
+    /// Vybere další, nebo předchozí prvek. Když výběr není vidět, začíná se od okraje obrazovky.
+    pub(super) fn move_focus(&mut self, forward: bool) {
+        let positions = &self.layout.positions;
+        let current = self.focus.filter(|&i| positions[i].is_some_and(|(y, _)| self.visible(y)));
+        let shown = |i: &usize| positions[*i].is_some();
+        let top = self.scroll;
+        let bottom = top + self.look.height;
+        let next = match (current, forward) {
+            (Some(i), true) => (i + 1..positions.len()).find(shown),
+            (Some(i), false) => (0..i).rev().find(shown),
+            (None, true) => (0..positions.len()).find(|&i| positions[i].is_some_and(|(y, _)| y >= top)),
+            (None, false) => (0..positions.len()).rev().find(|&i| positions[i].is_some_and(|(y, _)| y < bottom)),
+        };
+        if let Some(i) = next {
+            self.select(i);
+        }
+    }
+
+    /// Vybere prvek a posune stránku tak, aby byl vidět.
+    pub(super) fn select(&mut self, item: usize) {
+        let line = self.layout.positions[item].map_or(0, |p| p.0);
+        // Pole v rámečku má tři řádky a vidět musí být celé.
+        let last = if matches!(self.layout.items[item], Item::Field(_)) { line + 2 } else { line };
+        self.focus = Some(item);
+        self.reveal(last);
+        self.reveal(line);
+    }
+
+    /// Vybere textové pole: to už vybrané, jinak první na stránce. Vrací `false`, když tam žádné není.
+    pub(super) fn select_text_field(&mut self) -> bool {
+        let editable = |&i: &usize| {
+            let text = |f: usize| self.page.fields[f].kind.is_text();
+            self.layout.positions[i].is_some() && matches!(self.layout.items[i], Item::Field(f) if text(f))
+        };
+        let field = self.focus.filter(editable).or_else(|| (0..self.layout.items.len()).find(editable));
+        if let Some(item) = field {
+            self.select(item);
+        }
+        field.is_some()
+    }
+
+    // ---- hledání ----
+
+    /// Posune stránku na další, nebo předchozí řádek s textem. `include_current` bere i ten horní na obrazovce.
+    pub(super) fn find(&mut self, text: &str, forward: bool, include_current: bool) -> Found {
+        let lines = &self.layout.lines;
+        let n = lines.len();
+        let hit = |i: &usize| !matches(&line_text(&lines[*i]), text).is_empty();
+        // Hledá se od horního okraje; po posunu je nalezený řádek právě tam.
+        let at = self.scroll;
+        let found = if forward {
+            let first = if include_current { 0 } else { 1 };
+            (first..n + first).map(|d| (at + d) % n.max(1)).find(hit)
+        } else {
+            (1..=n).map(|d| (at + n - d) % n).find(hit)
+        };
+        let Some(line) = found else { return Found::Nowhere };
+        self.scroll_to(line);
+        if self.scroll == at && !include_current { Found::AlreadyVisible } else { Found::Moved }
+    }
+}
+
+/// Jak dopadlo hledání na stránce.
+pub(super) enum Found {
+    Moved,
+    /// Další výskyty jsou na konci stránky, který už je celý vidět.
+    AlreadyVisible,
+    Nowhere,
 }
 
 fn find_article(page: &Page, look: Look) -> Option<Article> {
@@ -129,7 +252,8 @@ impl App {
     pub(super) fn look(&self) -> Look {
         let w = self.area.width.saturating_sub(2);
         let width = if self.wide { w } else { w.min(TEXT_WIDTH) }.max(10) as usize;
-        Look { width, reader_width: if self.wide { width } else { width.min(READER_WIDTH) }, reader: self.reader }
+        let reader_width = if self.wide { width } else { width.min(READER_WIDTH) };
+        Look { width, reader_width, reader: self.reader, height: self.area.height.max(1) as usize }
     }
 
     fn toggle_reader(&mut self) {
@@ -184,102 +308,17 @@ impl App {
         }
     }
 
-    pub(super) fn height(&self) -> usize {
-        self.area.height.max(1) as usize
-    }
-
+    /// Přizpůsobí stránku současnému oknu a nastavení a řekne si o obrázky, které na ní chybí.
     pub(super) fn fit(&mut self) {
         let look = self.look();
-        if self.tabs.view().look != look || self.tabs.view().images != self.images.version {
-            self.tabs.view_mut().relayout(look, &self.images);
+        let view = self.tabs.view_mut();
+        if view.look != look || view.images != self.images.version {
+            view.relayout(look, &self.images);
         }
         if self.images.show != Show::Nothing {
-            self.images.request(&self.tabs.view().layout.wanted, &self.tabs.view().page.url);
+            self.images.request(&view.layout.wanted, &view.page.url);
         }
-        self.clamp();
-    }
-
-    pub(super) fn clamp(&mut self) {
-        let max = self.tabs.view().layout.lines.len().saturating_sub(self.height());
-        self.tabs.view_mut().scroll = self.tabs.view().scroll.min(max);
-    }
-
-    pub(super) fn scroll(&mut self, delta: isize) {
-        self.tabs.view_mut().scroll = self.tabs.view().scroll.saturating_add_signed(delta);
-        self.clamp();
-    }
-
-    fn reveal(&mut self, line: usize) {
-        let h = self.height();
-        if line < self.tabs.view().scroll || line >= self.tabs.view().scroll + h {
-            self.tabs.view_mut().scroll = line.saturating_sub(h / 3);
-            self.clamp();
-        }
-    }
-
-    fn visible(&self, line: usize) -> bool {
-        (self.tabs.view().scroll..self.tabs.view().scroll + self.height()).contains(&line)
-    }
-
-    /// Prvky na obrazovce v pořadí, v jakém dostanou čísla.
-    pub(super) fn visible_items(&self) -> Vec<usize> {
-        let positions = &self.tabs.view().layout.positions;
-        (0..positions.len()).filter(|&i| positions[i].is_some_and(|(y, _)| self.visible(y))).collect()
-    }
-
-    pub(super) fn move_focus(&mut self, forward: bool) {
-        let positions = &self.tabs.view().layout.positions;
-        let current = self.tabs.view().focus.filter(|&i| positions[i].is_some_and(|(y, _)| self.visible(y)));
-        let shown = |i: &usize| positions[*i].is_some();
-        let top = self.tabs.view().scroll;
-        let bottom = top + self.height();
-        let next = match (current, forward) {
-            (Some(i), true) => (i + 1..positions.len()).find(shown),
-            (Some(i), false) => (0..i).rev().find(shown),
-            (None, true) => (0..positions.len()).find(|&i| positions[i].is_some_and(|(y, _)| y >= top)),
-            (None, false) => (0..positions.len()).rev().find(|&i| positions[i].is_some_and(|(y, _)| y < bottom)),
-        };
-        if let Some(i) = next {
-            self.focus(i);
-        }
-    }
-
-    /// Vybere prvek a posune stránku tak, aby byl vidět.
-    pub(super) fn focus(&mut self, item: usize) {
-        let line = self.tabs.view().layout.positions[item].map_or(0, |p| p.0);
-        // Pole v rámečku má tři řádky a vidět musí být celé.
-        let last = if matches!(self.tabs.view().layout.items[item], Item::Field(_)) { line + 2 } else { line };
-        self.tabs.view_mut().focus = Some(item);
-        self.reveal(last);
-        self.reveal(line);
-    }
-
-    pub(super) fn find(&mut self, forward: bool, include_current: bool) {
-        if self.search.is_empty() {
-            return;
-        }
-        let lines = &self.tabs.view().layout.lines;
-        let n = lines.len();
-        let hit = |i: &usize| !matches(&line_text(&lines[*i]), &self.search).is_empty();
-        // Hledá se od horního okraje; po posunu je nalezený řádek právě tam.
-        let at = self.tabs.view().scroll;
-        let found = if forward {
-            let first = if include_current { 0 } else { 1 };
-            (first..n + first).map(|d| (at + d) % n.max(1)).find(hit)
-        } else {
-            (1..=n).map(|d| (at + n - d) % n).find(hit)
-        };
-        match found {
-            Some(line) => {
-                let before = self.tabs.view().scroll;
-                self.tabs.view_mut().scroll = line;
-                self.clamp();
-                if before == self.tabs.view().scroll && !include_current {
-                    self.message = Some("Další výskyty jsou už na obrazovce".into());
-                }
-            }
-            None => self.message = Some(format!("„{}“ na stránce není", self.search)),
-        }
+        view.clamp();
     }
 }
 

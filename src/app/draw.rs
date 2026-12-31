@@ -134,7 +134,7 @@ impl App {
         self.draw_pictures(buf, left);
         if let Mode::Hints { typed, .. } = &self.mode {
             let style = Style::new().bg(Color::Yellow).fg(Color::Black).add_modifier(Modifier::BOLD);
-            for (n, item) in self.visible_items().into_iter().enumerate() {
+            for (n, item) in self.tabs.view().visible_items().into_iter().enumerate() {
                 let label = (n + 1).to_string();
                 if let (true, Some((line, col))) = (label.starts_with(typed.as_str()), self.tabs.view().layout.positions[item]) {
                     let x = left + col as u16;
@@ -255,7 +255,7 @@ impl App {
         }
 
         let lines = self.tabs.view().layout.lines.len();
-        let max = lines.saturating_sub(self.height());
+        let max = lines.saturating_sub(self.tabs.view().look.height);
         let percent = (self.tabs.view().scroll * 100).checked_div(max);
         let position = percent.map_or_else(|| "vše".to_string(), |p| format!("{p} %"));
         let start = area.right() - position.width() as u16 - 4;

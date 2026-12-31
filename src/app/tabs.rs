@@ -245,7 +245,7 @@ impl App {
         self.images.new_page();
         let look = self.look();
         self.tabs.current_mut().show(page, nav, look, &self.images);
-        self.clamp();
+        self.tabs.view_mut().clamp();
     }
 
     pub(super) fn history(&mut self, back: bool) {

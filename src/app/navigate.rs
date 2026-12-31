@@ -9,7 +9,6 @@ use url::Url;
 use super::App;
 use super::input::{Mode, PromptKind};
 use super::tabs::{Loading, Nav};
-use super::view::View;
 use crate::clipboard;
 use crate::js;
 use crate::net::{self, Request, Response};
@@ -121,11 +120,11 @@ impl App {
         };
         if let Some(fragment) = url.fragment().filter(|_| without_fragment(&url) == without_fragment(&page.url)) {
             match self.tabs.view().anchor(fragment) {
-                Some(line) => self.tabs.view_mut().scroll = line,
-                None if matches!(fragment, "" | "top") => self.tabs.view_mut().scroll = 0,
+                Some(line) => self.tabs.view_mut().scroll_to(line),
+                None if matches!(fragment, "" | "top") => self.tabs.view_mut().scroll_to(0),
                 None => self.message = Some(format!("Místo „{}“ na stránce není", clean(fragment))),
             }
-            return self.clamp();
+            return;
         }
         self.navigate(Request::get(url), Nav::Push);
     }
@@ -147,16 +146,10 @@ impl App {
 
     /// Začne psát do vybraného textového pole, jinak do prvního na stránce.
     pub(super) fn edit_field(&mut self) {
-        let View { page, layout, focus, .. } = self.tabs.view();
-        let editable = |&i: &usize| {
-            layout.positions[i].is_some() && matches!(layout.items[i], Item::Field(f) if page.fields[f].kind.is_text())
-        };
-        match focus.filter(editable).or_else(|| (0..layout.items.len()).find(editable)) {
-            Some(item) => {
-                self.focus(item);
-                self.activate();
-            }
-            None => self.message = Some("Na stránce není žádné textové pole".into()),
+        if self.tabs.view_mut().select_text_field() {
+            self.activate();
+        } else {
+            self.message = Some("Na stránce není žádné textové pole".into());
         }
     }
 
