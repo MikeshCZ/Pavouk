@@ -254,7 +254,13 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | Soubor | Obsah |
 | --- | --- |
 | `src/main.rs` | argumenty příkazové řádky a `--dump` |
-| `src/app.rs` | rozhraní, panely, historie |
+| `src/app/mod.rs` | rozhraní: stav programu a hlavní smyčka |
+| `src/app/view.rs` | zobrazená stránka, posun, výběr prvku a hledání |
+| `src/app/tabs.rs` | panely a jejich historie |
+| `src/app/navigate.rs` | načítání stránek, odkazy a formuláře |
+| `src/app/media.rs` | přehrávání, PDF a výchozí aplikace |
+| `src/app/input.rs` | klávesy a myš |
+| `src/app/draw.rs` | kreslení na obrazovku |
 | `src/bookmarks.rs` | záložky |
 | `src/net.rs` | stahování, kódování češtiny, adresní řádek |
 | `src/page.rs` | DOM, formuláře a jejich odeslání |

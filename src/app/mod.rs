@@ -1,0 +1,207 @@
+//! Interaktivní rozhraní: stav programu a hlavní smyčka.
+
+mod draw;
+mod input;
+mod media;
+mod navigate;
+mod tabs;
+mod view;
+
+use std::io::{self, IsTerminal};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
+
+use ratatui::crossterm::event::{
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+};
+use ratatui::crossterm::execute;
+use ratatui::layout::Rect;
+use ratatui_image::picker::cap_parser::QueryStdioOptions;
+use ratatui_image::picker::{Capability, Picker, ProtocolType};
+use url::Url;
+
+use self::input::Mode;
+use self::tabs::{Nav, Tab};
+use self::view::{Look, View};
+use crate::bookmarks::Bookmarks;
+use crate::cookies::Cookies;
+use crate::images::{self, Show, Store};
+use crate::js;
+use crate::net::{self, Request, Response};
+use crate::pages::{about, internal_page};
+use crate::player::{self, Playback};
+use crate::render::truecolor;
+use crate::settings::{Setting, Settings};
+use crate::storage;
+
+struct App {
+    agent: ureq::Agent,
+    images: Store,
+    cookies: Cookies,
+    /// Smazání cookies čeká na potvrzení druhým stiskem.
+    clearing: bool,
+    /// Opakované odeslání formuláře čeká na potvrzení druhým stiskem.
+    resending: bool,
+    /// Panel na obrazovce. V `tabs` je na jeho místě `None`.
+    tab: Tab,
+    tabs: Vec<Option<Tab>>,
+    current: usize,
+    closed: Vec<Tab>,
+    mode: Mode,
+    message: Option<String>,
+    /// Vzniká až při prvním použití. Musí být až za panely, aby se při ukončení nejdřív zrušilo načítání.
+    firefox: Option<js::Worker>,
+    seq: u64,
+    tx: Sender<(u64, Result<Response, String>)>,
+    rx: Receiver<(u64, Result<Response, String>)>,
+    search: String,
+    bookmarks: Bookmarks,
+    settings: Settings,
+    wide: bool,
+    reader: bool,
+    /// Video skládat vždy ze znaků.
+    text_video: bool,
+    /// Oblast s textem stránky při posledním kreslení.
+    area: Rect,
+    /// Řádek s panely při posledním kreslení, prázdný při jediném panelu.
+    tab_row: Rect,
+    /// Terminál umí 24bitové barvy.
+    truecolor: bool,
+    /// Terminál umí číst snímky videa ze sdílené paměti.
+    shared_memory: bool,
+    /// Překreslit celý terminál. Po obrázcích by jinak u písem se spřežkami mohly zůstat zbytky.
+    redraw: bool,
+    /// Přehrávání, které spustí hlavní smyčka. Potřebuje pro sebe celý terminál.
+    playback: Option<Playback>,
+    quit: bool,
+}
+
+pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
+    if !io::stdout().is_terminal() {
+        return Err(io::Error::other("Pavouk potřebuje terminál. Do souboru nebo roury vypíše stránku s přepínačem --dump"));
+    }
+    let mut terminal = ratatui::try_init().map_err(|e| {
+        let _ = ratatui::try_restore();
+        io::Error::other(format!("Terminál se nepodařilo připravit: {e}"))
+    })?;
+    // Dotaz na grafiku musí proběhnout dřív, než začneme číst klávesy.
+    let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
+    let shared_memory = shares_memory(&picker);
+    // Ratatui při pádu obnoví terminál, ale o myši a vkládání neví.
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if images::guarded() {
+            return;
+        }
+        let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
+        hook(info);
+    }));
+    let _ = execute!(io::stdout(), EnableMouseCapture, EnableBracketedPaste);
+
+    let result = (|| {
+        let size = terminal.size()?;
+        let mut app = App::new(Rect::new(1, 1, size.width.saturating_sub(2), size.height.saturating_sub(2)), picker);
+        app.reader |= reader;
+        app.shared_memory = shared_memory;
+        if let Some(url) = url {
+            // Navigace zprávu smaže, varování o cookies a záložkách ale musí být vidět.
+            let warning = app.message.take();
+            app.navigate(Request::get(url), Nav::Replace);
+            app.message = app.message.take().or(warning);
+        }
+        while !app.quit {
+            if std::mem::take(&mut app.redraw) {
+                terminal.clear()?;
+            }
+            terminal.draw(|f| app.draw(f))?;
+            let wait = if app.playback.is_some() {
+                0
+            } else if app.tabs().any(|t| t.loading.is_some()) || app.images.busy() { 80 } else { 1000 };
+            if event::poll(Duration::from_millis(wait))? {
+                app.event(event::read()?);
+                while !app.quit && app.playback.is_none() && event::poll(Duration::ZERO)? {
+                    app.event(event::read()?);
+                }
+            }
+            while let Ok((id, result)) = app.rx.try_recv() {
+                app.loaded(id, result);
+            }
+            // Rámeček musí být na obrazovce dřív, než do něj mpv začne kreslit.
+            if app.playback.as_ref().is_some_and(|p| p.window.is_some()) {
+                terminal.draw(|f| app.draw(f))?;
+            }
+            // Až po doručení odpovědí, ať stažený dokument nečeká na další událost.
+            if let Some(playback) = app.playback.take() {
+                app.message = player::play(&playback).err();
+                app.images.forget_sent();
+                app.redraw = true;
+            }
+            app.images.collect();
+            app.fit();
+        }
+        // Terminál se teprve obnoví, chybu pak vypíše main.
+        app.cookies.save(&app.agent).map_err(|e| io::Error::other(format!("Cookies se nepodařilo uložit: {e}")))
+    })();
+    let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
+    ratatui::restore();
+    result
+}
+
+/// Zeptá se terminálu, jestli umí číst obrázky ze sdílené paměti. Přes SSH například nemůže.
+/// Ptá se zvlášť, aby ji nepoužily i obrázky stránky: co by se nestihlo vykreslit, zůstalo by v ní viset.
+fn shares_memory(picker: &Picker) -> bool {
+    if picker.protocol_type() != ProtocolType::Kitty {
+        return false;
+    }
+    let probe = QueryStdioOptions { kitty_shared_memory_object: QueryStdioOptions::probe_kitty_smo(), ..Default::default() };
+    Picker::from_query_stdio_with_options(probe).is_ok_and(|p| p.capabilities().contains(&Capability::KittySharedMemory))
+}
+
+impl App {
+    fn new(area: Rect, picker: Picker) -> Self {
+        let dirs = storage::dirs();
+        let data = |name: &str| dirs.as_ref().map(|d| d.data_dir().join(name));
+        let (bookmarks, bookmarks_warning) = Bookmarks::load(data("bookmarks.tsv"));
+        let page = internal_page(about("home").url, &bookmarks).expect("domovská stránka existuje");
+        let (tx, rx) = channel();
+        let agent = net::agent();
+        let (settings, settings_warning) = Settings::load(dirs.as_ref().map(|d| d.config_dir().join("settings.json")));
+        let mut images = Store::new(picker, agent.clone());
+        images.show = Show::ALL[settings.get(Setting::Images)];
+        let on = |setting| settings.get(setting) == 1;
+        let (cookies, cookies_warning) = Cookies::load(data("cookies.json"), &agent);
+        let message = [bookmarks_warning, cookies_warning, settings_warning].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
+        let mut app = Self {
+            agent,
+            tab: Tab::new(View::new(page, Look { width: 80, reader_width: 80, reader: false }, &images)),
+            tabs: vec![None],
+            current: 0,
+            closed: Vec::new(),
+            images,
+            cookies,
+            clearing: false,
+            resending: false,
+            mode: Mode::Normal,
+            message,
+            firefox: None,
+            seq: 0,
+            tx,
+            rx,
+            search: String::new(),
+            bookmarks,
+            wide: on(Setting::Wide),
+            reader: on(Setting::Reader),
+            text_video: on(Setting::TextVideo),
+            settings,
+            area,
+            tab_row: Rect::ZERO,
+            truecolor: truecolor(),
+            shared_memory: false,
+            redraw: false,
+            playback: None,
+            quit: false,
+        };
+        app.fit();
+        app
+    }
+}
