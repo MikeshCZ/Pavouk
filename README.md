@@ -38,6 +38,7 @@ Kliknutím se obrázek zvětší.
 ## Funkce
 
 - panely, historie, záložky a hledání na stránce, kterému nevadí chybějící háčky a čárky
+- osnova stránky pro rychlý skok na nadpis
 - formuláře a trvalé cookies
 - obrázky PNG, JPEG, GIF a WebP přes sixel, kitty nebo iTerm2 protokol, jinde složené ze znaků
 - zvuk, video a dokumenty PDF přímo v terminálu přes volitelné programy, jinak ve výchozí aplikaci
@@ -148,6 +149,7 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vyc
 | `d` / `u`, `Ctrl+D` / `Ctrl+U` | posun po půlstránkách |
 | `gg` / `G`, `Home` / `End` | začátek / konec stránky |
 | `m` | přeskočit na hlavní obsah |
+| `go` | osnova stránky: vybrat nadpis a skočit na něj, `/` v ní hledá |
 | `zr` | režim čtení: jen článek bez okolí stránky, zůstává zapnutý i pro další stránky |
 | `/`, pak `n` / `N` | hledat na stránce bez ohledu na velikost písmen a diakritiku, další / předchozí výskyt |
 
@@ -265,6 +267,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/app/view.rs` | zobrazená stránka, posun, výběr prvku a hledání |
 | `src/app/tabs.rs` | panely a jejich historie |
 | `src/app/navigate.rs` | načítání stránek, odkazy a formuláře |
+| `src/app/outline.rs` | osnova stránky |
 | `src/app/media.rs` | přehrávání, PDF a výchozí aplikace |
 | `src/app/input.rs` | klávesy a myš |
 | `src/app/draw.rs` | kreslení na obrazovku |

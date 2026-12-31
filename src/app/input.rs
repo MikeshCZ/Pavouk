@@ -22,6 +22,8 @@ pub(super) enum PromptKind {
     NewTab,
     Search,
     Field(usize),
+    /// Hledání v osnově. Pamatuje si nadpis, který byl vybraný před ním.
+    Heading(usize),
 }
 
 pub(super) struct Prompt {
@@ -38,6 +40,8 @@ pub(super) enum Mode {
     Hints { typed: String, new_tab: bool },
     Select { field: usize, index: usize },
     Settings { index: usize },
+    /// Osnova stránky s vybraným nadpisem. Když se v ní hledá, nahradí ji `PromptKind::Heading`.
+    Outline { index: usize },
     /// Dotaz, jestli opravdu skončit. `yes` je právě vybraná odpověď.
     Quit { yes: bool },
 }
@@ -46,6 +50,44 @@ impl Prompt {
     fn insert(&mut self, c: char) {
         self.text.insert(self.cursor, c);
         self.cursor += 1;
+    }
+
+    /// Klávesy pro úpravu textu.
+    fn edit(&mut self, key: KeyEvent) {
+        let (ctrl, alt) = (key.modifiers.contains(KeyModifiers::CONTROL), key.modifiers.contains(KeyModifiers::ALT));
+        match key.code {
+            KeyCode::Backspace if self.cursor > 0 => {
+                self.cursor -= 1;
+                self.text.remove(self.cursor);
+            }
+            KeyCode::Delete if self.cursor < self.text.len() => {
+                self.text.remove(self.cursor);
+            }
+            KeyCode::Left => self.cursor = self.cursor.saturating_sub(1),
+            KeyCode::Right => self.cursor = (self.cursor + 1).min(self.text.len()),
+            KeyCode::Home => self.cursor = 0,
+            KeyCode::End => self.cursor = self.text.len(),
+            KeyCode::Char('a') if ctrl => self.cursor = 0,
+            KeyCode::Char('e') if ctrl => self.cursor = self.text.len(),
+            KeyCode::Char('u') if ctrl => {
+                self.text.drain(..self.cursor);
+                self.cursor = 0;
+            }
+            KeyCode::Char('w') if ctrl => {
+                let mut start = self.cursor;
+                while start > 0 && self.text[start - 1].is_whitespace() {
+                    start -= 1;
+                }
+                while start > 0 && !self.text[start - 1].is_whitespace() {
+                    start -= 1;
+                }
+                self.text.drain(start..self.cursor);
+                self.cursor = start;
+            }
+            // Ctrl+Alt je na české klávesnici AltGr.
+            KeyCode::Char(c) if !ctrl || alt => self.insert(c),
+            _ => {}
+        }
     }
 }
 
@@ -85,12 +127,13 @@ impl App {
                 let first = *first;
                 self.key_prefix(first, key);
             }
-            Mode::Prompt(_) => self.key_prompt(key, ctrl),
+            Mode::Prompt(_) => self.key_prompt(key),
             Mode::Hints { .. } => self.key_hints(key),
             Mode::Settings { index } => {
                 let index = *index;
                 self.key_settings(key, index);
             }
+            Mode::Outline { .. } => self.key_outline(key),
             Mode::Quit { yes } => {
                 let yes = *yes;
                 self.key_quit(key, yes);
@@ -162,6 +205,7 @@ impl App {
                 Some(line) => view.scroll_to(line),
                 None => self.message = Some(t().messages.no_main_content.into()),
             },
+            Action::Outline => self.open_outline(),
             Action::Search => self.prompt(PromptKind::Search, ""),
             Action::FindNext => self.find(true, false),
             Action::FindPrevious => self.find(false, false),
@@ -319,12 +363,13 @@ impl App {
         }
     }
 
-    fn key_prompt(&mut self, key: KeyEvent, ctrl: bool) {
+    fn key_prompt(&mut self, key: KeyEvent) {
         let Mode::Prompt(p) = &mut self.mode else { return };
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let in_outline = matches!(p.kind, PromptKind::Heading(_));
         match key.code {
-            KeyCode::Esc => self.mode = Mode::Normal,
-            KeyCode::Enter if alt => {
+            KeyCode::Esc => self.close_prompt(),
+            KeyCode::Backspace if p.text.is_empty() => self.close_prompt(),
+            KeyCode::Enter if key.modifiers.contains(KeyModifiers::ALT) => {
                 if matches!(p.kind, PromptKind::Field(i) if self.tabs.view().page.fields[i].kind == Kind::TextArea) {
                     p.insert('\n');
                 }
@@ -334,39 +379,17 @@ impl App {
                 self.mode = Mode::Normal;
                 self.confirm(kind, text);
             }
-            KeyCode::Backspace if p.cursor > 0 => {
-                p.cursor -= 1;
-                p.text.remove(p.cursor);
-            }
-            KeyCode::Backspace if p.text.is_empty() => self.mode = Mode::Normal,
-            KeyCode::Delete if p.cursor < p.text.len() => {
-                p.text.remove(p.cursor);
-            }
-            KeyCode::Left => p.cursor = p.cursor.saturating_sub(1),
-            KeyCode::Right => p.cursor = (p.cursor + 1).min(p.text.len()),
-            KeyCode::Home => p.cursor = 0,
-            KeyCode::End => p.cursor = p.text.len(),
-            KeyCode::Char('a') if ctrl => p.cursor = 0,
-            KeyCode::Char('e') if ctrl => p.cursor = p.text.len(),
-            KeyCode::Char('u') if ctrl => {
-                p.text.drain(..p.cursor);
-                p.cursor = 0;
-            }
-            KeyCode::Char('w') if ctrl => {
-                let mut start = p.cursor;
-                while start > 0 && p.text[start - 1].is_whitespace() {
-                    start -= 1;
-                }
-                while start > 0 && !p.text[start - 1].is_whitespace() {
-                    start -= 1;
-                }
-                p.text.drain(start..p.cursor);
-                p.cursor = start;
-            }
-            // Ctrl+Alt je na české klávesnici AltGr.
-            KeyCode::Char(c) if !ctrl || alt => p.insert(c),
-            _ => {}
+            KeyCode::Down | KeyCode::Up | KeyCode::PageDown | KeyCode::PageUp if in_outline => self.move_in_outline(key.code),
+            _ => p.edit(key),
         }
+    }
+
+    /// Zahodí rozepsaný text. Z hledání v osnově se vrátí k celé osnově.
+    fn close_prompt(&mut self) {
+        self.mode = match self.outline() {
+            Some(outline) => Mode::Outline { index: outline.heading().unwrap_or(outline.index) },
+            None => Mode::Normal,
+        };
     }
 
     fn find(&mut self, forward: bool, include_current: bool) {
@@ -396,6 +419,7 @@ impl App {
                 self.search = text;
                 self.find(true, true);
             }
+            PromptKind::Heading(index) => self.go_to_heading(index, &text),
             PromptKind::Field(i) => {
                 self.tabs.view_mut().page.fields[i].value = text;
                 self.tabs.view_mut().refresh(&self.images);

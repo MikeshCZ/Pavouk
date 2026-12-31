@@ -10,6 +10,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::App;
 use super::input::{Mode, PromptKind};
+use super::outline::Outline;
 use super::tabs::Tab;
 use crate::images::Show;
 use crate::page::{Kind, clean};
@@ -76,6 +77,9 @@ impl App {
         }
         if let Mode::Settings { index } = self.mode {
             self.draw_settings(frame.buffer_mut(), index);
+        }
+        if let Some(outline) = self.outline() {
+            self.draw_outline(frame.buffer_mut(), &outline);
         }
         if let Mode::Quit { yes } = self.mode {
             self.draw_quit(frame.buffer_mut(), yes);
@@ -156,7 +160,11 @@ impl App {
 
     fn draw_pictures(&mut self, buf: &mut Buffer, left: u16) {
         // Čísla odkazů ani výběr by přes obrázek nebyly vidět, tak ho na chvíli nahradí popisek.
-        let show = matches!(self.mode, Mode::Normal | Mode::Prefix(_) | Mode::Prompt(_));
+        let show = match &self.mode {
+            Mode::Normal | Mode::Prefix(_) => true,
+            Mode::Prompt(p) => !matches!(p.kind, PromptKind::Heading(_)),
+            _ => false,
+        };
         let scroll = self.tabs.view().scroll;
         let bottom = scroll + self.area.height as usize;
         for p in &self.tabs.view().layout.pictures {
@@ -229,6 +237,7 @@ impl App {
                 PromptKind::Address | PromptKind::Command => t().screen.address_prompt.to_string(),
                 PromptKind::NewTab => t().screen.new_tab_prompt.to_string(),
                 PromptKind::Search => "/".to_string(),
+                PromptKind::Heading(_) => t().outline.prompt.to_string(),
                 PromptKind::Field(i) => {
                     let f = &self.tabs.view().page.fields[i];
                     let name = if f.label.is_empty() { clean(&f.name) } else { f.label.clone() };
@@ -350,6 +359,38 @@ impl App {
             let style = if selected { Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD) } else { Style::default() };
             let room = inner.right().saturating_sub(x) as usize;
             x = buf.set_stringn(x, inner.bottom() - 1, format!(" {answer} "), room, style).0 + 2;
+        }
+    }
+
+    fn draw_outline(&self, buf: &mut Buffer, outline: &Outline) {
+        let texts = &t().outline;
+        let headings = &self.tabs.view().layout.headings;
+        // Odsazuje se jen podle úrovní, které na stránce jsou.
+        let mut levels: Vec<u8> = headings.iter().map(|h| h.level).collect();
+        levels.sort_unstable();
+        levels.dedup();
+        let label = |i: usize| {
+            let depth = levels.iter().position(|l| *l == headings[i].level).unwrap_or(0);
+            format!("{}{}", "  ".repeat(depth), headings[i].text)
+        };
+        // Velikost okna se při hledání nemění.
+        let widest = (0..headings.len()).map(|i| label(i).width()).max().unwrap_or(0).max(texts.keys.width() + 2);
+        let w = widest.saturating_add(4).min(self.area.width as usize) as u16;
+        let h = headings.len().saturating_add(2).min(self.area.height as usize) as u16;
+        let area = Rect::new(self.area.x + (self.area.width - w) / 2, self.area.y + (self.area.height - h) / 2, w, h);
+        self.draw_box(buf, area, texts.title, if outline.searching { texts.search_keys } else { texts.keys });
+        let inner = area.inner(Margin::new(1, 1));
+        let (rows, room) = (inner.height as usize, inner.width.saturating_sub(2) as usize);
+        if outline.shown.is_empty() && rows > 0 {
+            buf.set_stringn(inner.x + 1, inner.y, shorten(texts.nothing, room), room, Style::new().fg(Color::DarkGray));
+        }
+        // Vybraný nadpis se drží uprostřed, ať je vidět, co je před ním i za ním.
+        let first = outline.selected.saturating_sub(rows / 2).min(outline.shown.len().saturating_sub(rows));
+        for (y, (n, &i)) in (inner.y..).zip(outline.shown.iter().enumerate().skip(first).take(rows)) {
+            buf.set_stringn(inner.x + 1, y, shorten(&label(i), room), room, Style::default());
+            if n == outline.selected {
+                buf.set_style(Rect::new(inner.x, y, inner.width, 1), Style::new().add_modifier(Modifier::REVERSED));
+            }
         }
     }
 

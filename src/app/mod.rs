@@ -4,6 +4,7 @@ mod draw;
 mod input;
 mod media;
 mod navigate;
+mod outline;
 mod tabs;
 #[cfg(test)]
 mod tests;

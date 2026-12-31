@@ -23,8 +23,7 @@ impl Hit {
 
 /// Všechny výskyty `text` v pořadí, v jakém jdou na stránce za sebou.
 pub fn search(layout: &Layout, text: &str) -> Vec<Hit> {
-    let mut wanted = Vec::new();
-    text.chars().for_each(|c| fold(c, |c| push(&mut wanted, c, ())));
+    let wanted: Vec<char> = folded(text).chars().collect();
     let mut hits = Vec::new();
     if wanted.is_empty() {
         return hits;
@@ -42,7 +41,7 @@ pub fn search(layout: &Layout, text: &str) -> Vec<Hit> {
         }
         let mut at = 0;
         while let Some(window) = chars.get(at..at + wanted.len()) {
-            if window.iter().map(|c| c.0).eq(wanted.iter().map(|c| c.0)) {
+            if window.iter().map(|c| c.0).eq(wanted.iter().copied()) {
                 let places = places(window.iter().map(|c| c.1));
                 if !places.is_empty() {
                     hits.push(Hit { places });
@@ -56,6 +55,17 @@ pub fn search(layout: &Layout, text: &str) -> Vec<Hit> {
     // Buňky tabulky jsou za sebou, ale na stránce vedle sebe.
     hits.sort_by_key(|h| h.places[0]);
     hits
+}
+
+/// Obsahuje `text` hledaný text? Porovnává stejně jako `search`.
+pub fn contains(text: &str, wanted: &str) -> bool {
+    folded(text).contains(&folded(wanted))
+}
+
+fn folded(text: &str) -> String {
+    let mut chars = Vec::new();
+    text.chars().for_each(|c| fold(c, |c| push(&mut chars, c, ())));
+    chars.into_iter().map(|c| c.0).collect()
 }
 
 /// Přidá znak, z více mezer za sebou jen první.

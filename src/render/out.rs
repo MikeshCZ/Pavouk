@@ -6,7 +6,7 @@ use ratatui::style::{Color, Style};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use url::Url;
 
-use super::{Ctx, Join, Line, Part, Picture, Span};
+use super::{Ctx, Heading, Join, Line, Part, Picture, Span};
 
 struct Prefix {
     /// Odrážka pro první řádek, má stejnou šířku jako `rest`.
@@ -29,6 +29,7 @@ pub(super) struct Out {
     pub(super) anchors: Vec<(String, usize)>,
     pub(super) pictures: Vec<Picture>,
     pub(super) parts: Vec<Part>,
+    pub(super) headings: Vec<Heading>,
     /// Jak rozepsaný řádek navazuje na předchozí.
     join: Join,
     /// Počet dosud vypsaných znaků.
@@ -59,6 +60,7 @@ impl Out {
             anchors: Vec::new(),
             pictures: Vec::new(),
             parts: Vec::new(),
+            headings: Vec::new(),
             join: Join::Nothing,
             emitted: 0,
             boxed: HashSet::new(),
@@ -79,6 +81,7 @@ impl Out {
     pub(super) fn adopt(&mut self, inner: &mut Self, line: usize, col: usize) {
         self.anchors.extend(inner.anchors.drain(..).map(|(n, l)| (n, l + line)));
         self.pictures.extend(inner.pictures.drain(..).map(|p| Picture { line: p.line + line, col: p.col + col, ..p }));
+        self.headings.extend(inner.headings.drain(..).map(|h| Heading { line: h.line + line, ..h }));
         self.parts.extend(inner.parts.drain(..).map(|p| Part { line: p.line + line, col: p.col + col, ..p }));
     }
 

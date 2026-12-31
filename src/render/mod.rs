@@ -83,10 +83,20 @@ pub struct Part {
     pub join: Join,
 }
 
+/// Nadpis do osnovy stránky.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heading {
+    pub line: usize,
+    /// Úroveň od 1 do 6.
+    pub level: u8,
+    pub text: String,
+}
+
 pub struct Layout {
     pub lines: Vec<Line>,
     /// Text stránky v pořadí, v jakém se čte.
     pub parts: Vec<Part>,
+    pub headings: Vec<Heading>,
     pub pictures: Vec<Picture>,
     /// Obrázky, které by se zobrazily, kdyby byly stažené.
     pub wanted: Vec<Url>,
@@ -121,8 +131,8 @@ pub fn render(page: &Page, width: usize, images: Option<&Sizes>, frames: bool, a
         lists: Vec::new(),
     };
     if let Some(heading) = article.and_then(|a| a.heading.as_ref()) {
-        r.out.text(heading, Ctx { style: heading_style(Style::default(), "h1"), ..Ctx::default() });
-        r.out.margin();
+        let ctx = Ctx { style: heading_style(Style::default(), "h1"), ..Ctx::default() };
+        r.heading(1, None, |r| r.out.text(heading, ctx));
     }
     if let Some(lead) = article.and_then(|a| page.html.tree.get(a.lead?)) {
         r.walk(lead, Ctx::default());
@@ -131,7 +141,7 @@ pub fn render(page: &Page, width: usize, images: Option<&Sizes>, frames: bool, a
     let root = article.and_then(|a| page.html.tree.get(a.root)).unwrap_or(page.html.tree.root());
     r.walk(root, Ctx::default());
     r.out.flush();
-    let Out { lines, parts, anchors, pictures, .. } = r.out;
+    let Out { lines, parts, headings, anchors, pictures, .. } = r.out;
     let mut wanted = r.wanted;
     let mut seen = HashSet::new();
     wanted.retain(|u| seen.insert(u.clone()));
@@ -156,7 +166,7 @@ pub fn render(page: &Page, width: usize, images: Option<&Sizes>, frames: bool, a
             map.entry(name).or_insert(line);
         }
     }
-    Layout { lines, parts, pictures, wanted, items: r.items, positions, anchors: map, main }
+    Layout { lines, parts, headings, pictures, wanted, items: r.items, positions, anchors: map, main }
 }
 
 /// Umí terminál 24bitové barvy?
@@ -302,7 +312,8 @@ impl<'a> Renderer<'a> {
             // Co Pavouk neumí zobrazit, za to stránka uvnitř značky nabízí náhradu.
             "object" if self.media_source(node).is_some_and(|src| self.is_pdf(node, src)) => self.media(node, ctx),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                self.block(node, Ctx { style: heading_style(ctx.style, name), ..ctx });
+                let ctx = Ctx { style: heading_style(ctx.style, name), ..ctx };
+                self.heading(name.as_bytes()[1] - b'0', Some(node), |r| r.children(node, ctx));
             }
             "p" | "figure" | "form" => self.block(node, ctx),
             "fieldset" => self.fieldset(node, ctx),
@@ -368,6 +379,56 @@ impl<'a> Renderer<'a> {
         self.out.margin();
         self.children(node, ctx);
         self.out.margin();
+    }
+
+    /// Vypíše nadpis a zapíše ho do osnovy. Text pro ni se bere z hotových řádků, takže odpovídá tomu, co je vidět.
+    fn heading(&mut self, level: u8, node: Option<NodeRef<'a, Node>>, draw: impl FnOnce(&mut Self)) {
+        self.out.margin();
+        let (first_part, first_picture, indent) = (self.out.parts.len(), self.out.pictures.len(), self.out.indent());
+        draw(self);
+        self.out.margin();
+
+        // Kousky textu a odkazy, ke kterým patří.
+        let mut pieces: Vec<(Option<usize>, String)> = Vec::new();
+        let parts = &self.out.parts[first_part..];
+        for part in parts {
+            if let Some(last) = pieces.last_mut().filter(|_| part.join != Join::Word) {
+                last.1.push(' ');
+            }
+            // Odrážka seznamu, ve kterém nadpis je, do osnovy nepatří.
+            let shown = part.col.max(indent)..part.col + part.width;
+            let (mut col, mut inside) = (0, false);
+            for span in &self.out.lines[part.line] {
+                for c in span.text.chars() {
+                    let width = c.width().unwrap_or(0);
+                    // Znaménko bez šířky patří k předchozímu písmenu.
+                    inside = if width > 0 { shown.contains(&col) } else { inside };
+                    col += width;
+                    match pieces.last_mut() {
+                        _ if !inside => {}
+                        Some(last) if last.0 == span.item => last.1.push(c),
+                        _ => pieces.push((span.item, c.into())),
+                    }
+                }
+            }
+        }
+        // Dokumentace mívá u nadpisu odkaz na něj samotný: znak jako # a ¶, nebo jen popisek ikony v závorce.
+        let is_mark = |item: Option<usize>, text: &str| {
+            let to_place = item.is_some_and(|i| matches!(&self.items[i], Item::Link(href) if href.contains('#')));
+            to_place && (text.starts_with('[') || !text.contains(char::is_alphanumeric))
+        };
+        let text: String = pieces.iter().filter(|(item, text)| !is_mark(*item, text)).map(|p| p.1.as_str()).collect();
+        let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut line = parts.first().map(|p| p.line);
+        // Nadpis z jediného obrázku, typicky logo, zastoupí jeho popisek.
+        if let Some(picture) = self.out.pictures.get(first_picture).filter(|_| text.is_empty()) {
+            let alt = |n| attr(n, "alt").map(str::trim).filter(|alt| tag(n) == "img" && !alt.is_empty());
+            text = node.and_then(|n| n.descendants().find_map(alt)).map(|alt| format!("[{}]", clean(alt))).unwrap_or_default();
+            line = Some(picture.line);
+        }
+        if let Some(line) = line.filter(|_| !text.is_empty()) {
+            self.out.headings.push(Heading { line, level, text });
+        }
     }
 
     fn fieldset(&mut self, node: NodeRef<'a, Node>, ctx: Ctx) {
@@ -890,6 +951,48 @@ mod tests {
         let colors: Vec<_> = l.lines.iter().flatten().filter(|s| s.text == "x").filter_map(|s| s.style.fg).collect();
         assert_eq!(colors[0], Color::Magenta);
         assert_eq!(colors.iter().collect::<HashSet<_>>().len(), 6);
+    }
+
+    /// Úroveň, text a řádek nadpisů v osnově.
+    fn headings(html: &str, width: usize, images: Option<&Sizes>) -> Vec<(u8, String, usize)> {
+        let l = render(&page(html), width, images, true, None);
+        l.headings.into_iter().map(|h| (h.level, h.text, h.line)).collect()
+    }
+
+    #[test]
+    fn collects_headings() {
+        let entry = |level, text: &str, line| (level, text.to_string(), line);
+        let html = "<h1>Úvod</h1><p>text</p><h3>Dlouhý  nadpis <i>přes</i> řádky</h3><h2> </h2><h2 hidden>skrytý</h2><h2>C#</h2>";
+        assert_eq!(headings(html, 80, None), [entry(1, "Úvod", 0), entry(3, "Dlouhý nadpis přes řádky", 4), entry(2, "C#", 6)]);
+        assert_eq!(headings(html, 15, None), [entry(1, "Úvod", 0), entry(3, "Dlouhý nadpis přes řádky", 4), entry(2, "C#", 7)]);
+        assert_eq!(headings("<h2>nejneobhospodařovávatelnějšímu\u{30a}</h2>", 12, None)[0].1, "nejneobhospodařovávatelnějšímu\u{30a}");
+        // Odrážky, citace, rámečky a buňky.
+        let nested = "<ul><li><h3>a b</h3></ul><blockquote><h3>c</h3></blockquote><fieldset><legend>x</legend><h4>d</h4></fieldset>
+            <table><tr><th>A<th>B<tr><td>1<td><h5>e</h5></table>";
+        assert_eq!(
+            headings(nested, 60, None),
+            [entry(3, "a b", 0), entry(3, "c", 2), entry(4, "d", 5), entry(5, "e", 11)]
+        );
+    }
+
+    #[test]
+    fn headings_leave_out_links_to_themselves() {
+        let long = "<h2>Nadpis<a href=#k aria-label='Přímý odkaz na nadpis'></a></h2>";
+        for html in ["<h2>Nadpis<a href='#k'>¶</a></h2>", "<h2><a href='/x#k'>#</a> Nadpis</h2>", "<h2><a href='#k'>Nadpis</a></h2>", long] {
+            for width in [16, 60] {
+                assert_eq!(headings(html, width, None), [(2, "Nadpis".to_string(), 0)], "{html}");
+            }
+        }
+    }
+
+    #[test]
+    fn headings_name_pictures() {
+        let sizes = Sizes { font: (10, 20), lookup: &|_| Known::Ready(100, 40) };
+        let html = "<p>x</p><h1><a href=/><img src=/logo.png alt=' Logo '></a></h1><h2><img src=/a.png></h2>";
+        // V osnově je totéž, ať už je obrázek stažený, nebo ne.
+        for images in [None, Some(&sizes)] {
+            assert_eq!(headings(html, 60, images), [(1, "[Logo]".to_string(), 2)]);
+        }
     }
 
     #[test]

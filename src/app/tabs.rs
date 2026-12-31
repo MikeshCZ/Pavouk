@@ -239,11 +239,12 @@ impl App {
     }
 
     pub(super) fn show(&mut self, page: Page, nav: Nav) {
-        // Rozepsaná adresa, hledání, zkratka, nastavení a dotaz na ukončení zůstanou; pole a čísla patřily k předchozí stránce.
+        // Rozepsaná adresa, hledání, zkratka, nastavení a dotaz na ukončení zůstanou.
+        // Pole, čísla a osnova patřily k předchozí stránce.
         let keep = match &self.mode {
-            Mode::Prompt(p) => !matches!(p.kind, PromptKind::Field(_)),
+            Mode::Prompt(p) => !matches!(p.kind, PromptKind::Field(_) | PromptKind::Heading(_)),
             Mode::Settings { .. } | Mode::Quit { .. } | Mode::Prefix(_) => true,
-            Mode::Normal | Mode::Hints { .. } | Mode::Select { .. } => false,
+            Mode::Normal | Mode::Hints { .. } | Mode::Select { .. } | Mode::Outline { .. } => false,
         };
         if !keep {
             self.mode = Mode::Normal;

@@ -81,6 +81,7 @@ pub struct Texts {
     pub screen: Screen,
     pub messages: Messages,
     pub settings: Settings,
+    pub outline: Outline,
     pub quit: Quit,
     pub help: Help,
     pub pages: Pages,
@@ -146,6 +147,7 @@ pub struct Screen {
 pub struct Messages {
     pub unknown_shortcut: Fill,
     pub no_main_content: Text,
+    pub no_headings: Text,
     pub no_link_on_screen: Text,
     pub select_field_first: Text,
     pub select_link_first: Text,
@@ -218,6 +220,17 @@ pub struct Settings {
 pub struct Choices<const N: usize> {
     pub label: Text,
     pub values: [Text; N],
+}
+
+/// Osnova stránky.
+pub struct Outline {
+    pub title: Text,
+    pub keys: Text,
+    /// Klávesy, když se v osnově hledá.
+    pub search_keys: Text,
+    pub prompt: Text,
+    /// Hledání žádný nadpis neodpovídá.
+    pub nothing: Text,
 }
 
 /// Dotaz před ukončením s více panely. Odpovědi musí začínat různými písmeny, dají se jimi vybrat.

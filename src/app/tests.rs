@@ -549,3 +549,122 @@ fn highlights_wrapped_phrase() {
     t.press("\x1b");
     assert!(highlighted(&mut t).is_empty());
 }
+
+/// Stránka s kapitolami, mezi kterými je vždy víc než obrazovka textu.
+fn chapters(name: &str) -> Tester {
+    let filler = "<br>x".repeat(40);
+    let chapters = [(1, "Pavouci"), (3, "Křižák"), (3, "Skákavka"), (1, "Příklady"), (3, "Křečík")];
+    let html: String = chapters.iter().map(|(level, text)| format!("<h{level}>{text}</h{level}>{filler}")).collect();
+    Tester::with_page(name, &format!("<title>A</title>{html}"))
+}
+
+/// Vybraný nadpis a všechny nadpisy, které osnova ukazuje.
+fn outline(t: &Tester) -> Option<(Option<String>, Vec<String>)> {
+    let outline = t.app.outline()?;
+    let text = |i: usize| t.view().layout.headings[i].text.clone();
+    Some((outline.heading().map(text), outline.shown.iter().map(|&i| text(i)).collect()))
+}
+
+#[test]
+fn jumps_through_outline() {
+    let mut t = chapters("outline");
+    let selected = |t: &Tester| outline(t).and_then(|o| o.0).unwrap_or_default();
+    // Řádek, který je na horním okraji stránky.
+    let top = |t: &Tester| crate::render::line_text(&t.view().layout.lines[t.scroll()]);
+    t.press("go");
+    let screen = t.screen();
+    assert!(screen.contains("┐Osnova┌") && screen.contains("│ Pavouci  ") && screen.contains("│   Křižák  "), "{screen}");
+    assert_eq!(selected(&t), "Pavouci");
+    t.press("jjk");
+    assert_eq!((selected(&t).as_str(), t.scroll()), ("Křižák", 0), "stránka čeká na potvrzení");
+    t.press("\n");
+    assert_eq!((outline(&t), top(&t).as_str()), (None, "Křižák"));
+    // Otevře se na kapitole, která se právě čte. Esc ani `q` stránku neposune.
+    t.press("jjj");
+    let scroll = t.scroll();
+    for close in ["\x1b", "q"] {
+        t.press("go");
+        assert_eq!(selected(&t), "Křižák");
+        t.press("j");
+        t.press(close);
+        assert_eq!((outline(&t), t.scroll(), t.app.quit), (None, scroll, false));
+    }
+    for (code, heading) in [(KeyCode::End, "Křečík"), (KeyCode::Down, "Křečík"), (KeyCode::Home, "Pavouci"), (KeyCode::PageDown, "Křečík"), (KeyCode::PageUp, "Pavouci")] {
+        t.press("\x1bgo");
+        if code == KeyCode::Down || code == KeyCode::PageUp {
+            t.key(KeyCode::End, KeyModifiers::NONE);
+        }
+        t.key(code, KeyModifiers::NONE);
+        assert_eq!(selected(&t), heading, "{code:?}");
+    }
+
+    let mut t = Tester::with_page("outline-none", "<title>A</title><p>text</p>");
+    t.press("go");
+    assert_eq!((outline(&t), t.message()), (None, "Na stránce nejsou žádné nadpisy"));
+}
+
+#[test]
+fn searches_in_outline() {
+    let mut t = chapters("outline-search");
+    let state = |t: &Tester| outline(t).map(|(selected, shown)| (selected.unwrap_or_default(), shown.join(" ")));
+    let expect = |selected: &str, shown: &str| Some((selected.to_string(), shown.to_string()));
+    let all = "Pavouci Křižák Skákavka Příklady Křečík";
+    t.press("go/kr");
+    assert_eq!(state(&t), expect("Křižák", "Křižák Křečík"));
+    let screen = t.screen();
+    assert!(screen.contains("Hledat v osnově: kr") && screen.contains("Křečík") && !screen.contains("Skákavka"), "{screen}");
+    t.key(KeyCode::Down, KeyModifiers::NONE);
+    assert_eq!(state(&t), expect("Křečík", "Křižák Křečík"));
+    // Esc se vrátí k celé osnově a výběr zůstane, druhý ji zavře.
+    t.press("\x1b");
+    assert_eq!(state(&t), expect("Křečík", all));
+    t.press("\x1b");
+    assert_eq!(state(&t), None);
+
+    t.press("go/j");
+    assert_eq!(state(&t), expect("", ""));
+    assert!(t.screen().contains("Žádný takový nadpis"));
+    t.key(KeyCode::Down, KeyModifiers::NONE);
+    t.press("\n");
+    assert_eq!(state(&t), expect("", ""), "není kam skočit");
+    t.key(KeyCode::Backspace, KeyModifiers::NONE);
+    assert_eq!(state(&t), expect("Pavouci", all));
+    t.app.event(Event::Paste("PRIKLADY ".into()));
+    assert_eq!(state(&t), expect("Příklady", "Příklady"));
+    t.press("\n");
+    assert_eq!((state(&t), t.message()), (None, ""));
+    assert_eq!(t.scroll(), t.view().layout.headings[3].line);
+    // Hledání na stránce o hledání v osnově neví.
+    assert_eq!(t.app.search, "");
+
+    // Nová stránka osnovu té předchozí zavře.
+    for keys in ["go", "go/k"] {
+        t.press(keys);
+        assert!(outline(&t).is_some());
+        t.app.navigate(crate::pages::about("home"), Nav::Push);
+        t.wait();
+        assert_eq!(outline(&t), None);
+        t.press("H");
+    }
+}
+
+#[test]
+fn long_outline_fits_any_window() {
+    let headings: String = (0..60).map(|n| format!("<h2>Kapitola {n} s delším názvem</h2><p>x</p>")).collect();
+    let mut t = Tester::with_page("outline-long", &format!("<title>A</title>{headings}"));
+    t.press("go");
+    for _ in 0..30 {
+        t.press("j");
+    }
+    for keys in ["", "/kapitola"] {
+        t.press(keys);
+        for (width, height) in [(12, 3), (12, 5), (30, 8), (80, 24), (200, 70)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal.draw(|f| t.app.draw(f)).unwrap();
+            let marked = |c: &&ratatui::buffer::Cell| c.modifier.contains(ratatui::style::Modifier::REVERSED);
+            let selected: String = terminal.backend().buffer().content.iter().filter(marked).map(|c| c.symbol()).collect();
+            let expected = if width == 12 { "Kapit" } else { "Kapitola 30 s delším" };
+            assert!(height == 3 || selected.contains(expected), "{width}x{height}: {selected}");
+        }
+    }
+}
