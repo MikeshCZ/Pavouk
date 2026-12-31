@@ -209,7 +209,7 @@ To select text in the terminal, hold Shift while using the mouse. On macOS, hold
 
 ### Settings
 
-The `S` key opens a menu with the main settings. Pick a row with the arrows, change it to the next option with `Enter` or Space and to the previous one with `←`, and close the menu with `Esc`.
+The `S` key opens a menu with the main settings. Pick a row with the arrows, change it to the next option with `Enter` or Space and to the previous one with `←`, and close the menu with `Esc`. A mouse click changes a row too.
 
 | Setting | Default | Other options | Keys on the page |
 | --- | --- | --- | --- |

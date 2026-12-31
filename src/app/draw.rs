@@ -325,19 +325,32 @@ impl App {
         None
     }
 
-    fn draw_select(&self, buf: &mut Buffer, field: usize, index: usize) {
-        let Kind::Select(options) = &self.tabs.view().page.fields[field].kind else { return };
+    /// Možnosti výběru ve formuláři.
+    fn options(&self, field: usize) -> &[(String, String)] {
+        match &self.tabs.view().page.fields[field].kind {
+            Kind::Select(options) => options,
+            _ => &[],
+        }
+    }
+
+    /// Okno s možnostmi a pořadí první, která je v něm vidět.
+    pub(super) fn select_window(&self, field: usize, index: usize) -> (Rect, usize) {
+        let options = self.options(field);
         let widest = options.iter().map(|o| o.1.width()).max().unwrap_or(0);
         let w = (widest as u16).saturating_add(4).max(12).min(self.area.width);
         let h = (options.len().min(1000) as u16 + 2).min(self.area.height);
         let area = Rect::new(self.area.x + (self.area.width - w) / 2, self.area.y + (self.area.height - h) / 2, w, h);
+        (area, (index + 1).saturating_sub(h.saturating_sub(2) as usize))
+    }
+
+    fn draw_select(&self, buf: &mut Buffer, field: usize, index: usize) {
+        let (area, first) = self.select_window(field, index);
         Clear.render(area, buf);
         let block = Block::bordered().border_type(BorderType::Rounded).border_style(FRAME);
         let inner = block.inner(area);
         block.render(area, buf);
         tint(buf, area, self.truecolor);
-        let first = (index + 1).saturating_sub(inner.height as usize);
-        for (row, (i, (_, label))) in options.iter().enumerate().skip(first).take(inner.height as usize).enumerate() {
+        for (row, (i, (_, label))) in self.options(field).iter().enumerate().skip(first).take(inner.height as usize).enumerate() {
             let line = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
             let style = if i == index { Style::new().add_modifier(Modifier::REVERSED) } else { Style::default() };
             buf.set_style(line, style);
@@ -346,31 +359,43 @@ impl App {
     }
 
     /// Dotaz, jestli skončit s více otevřenými panely nebo rozběhnutým stahováním.
-    fn draw_quit(&self, buf: &mut Buffer, yes: bool) {
+    /// Vrací okno a řádky textu nad odpověďmi.
+    fn quit_window(&self) -> (Rect, Vec<String>) {
         let texts = &t().quit;
         let tabs = (self.tabs.len() > 1 && self.session.is_none()).then(|| (texts.tabs)(&self.tabs.len()));
         let downloads = (!self.downloads.is_empty()).then(|| (texts.downloads)(&self.downloads.len()));
-        let mut lines: Vec<&str> = tabs.iter().chain(&downloads).map(String::as_str).chain([texts.question, ""]).collect();
+        let lines: Vec<String> = tabs.into_iter().chain(downloads).chain([texts.question.into(), String::new()]).collect();
         // Vychází z celého terminálu, ať se odpovědi vejdou i do nízkého okna, kde na stránku zbývá jediný řádek.
-        let full = buf.area;
+        let full = Rect::new(0, 0, self.area.right() + 1, self.area.bottom() + 1);
         let widest = lines.iter().map(|l| l.width()).max().unwrap_or(0).max(texts.keys.width() + 2);
         let (w, h) = ((widest as u16 + 6).min(full.width), (lines.len() as u16 + 3).min(full.height));
         let area = Rect::new(full.x + (full.width - w) / 2, full.y + (full.height - h) / 2, w, h);
+        // Kde není místo, stačí samotná otázka.
+        let fits = h as usize >= lines.len() + 3;
+        (area, if fits { lines } else { vec![texts.question.into()] })
+    }
+
+    /// Místa odpovědí Ano a Ne.
+    pub(super) fn quit_answers(&self) -> [Rect; 2] {
+        let inner = self.quit_window().0.inner(Margin::new(2, 1));
+        let width = |answer: &str| answer.width() as u16 + 2;
+        let (yes, no) = (width(t().quit.yes), width(t().quit.no));
+        let row = |x, width| Rect::new(x, inner.bottom().saturating_sub(1), width, 1).intersection(inner);
+        [row(inner.x, yes), row(inner.x + yes + 2, no)]
+    }
+
+    fn draw_quit(&self, buf: &mut Buffer, yes: bool) {
+        let texts = &t().quit;
+        let (area, lines) = self.quit_window();
         self.draw_box(buf, area, texts.title, texts.keys);
         let inner = area.inner(Margin::new(2, 1));
         let room = inner.width as usize;
-        // Kde není místo, stačí samotná otázka.
-        if (inner.height as usize) <= lines.len() {
-            lines = vec![texts.question];
-        }
         for (y, line) in (inner.y..).zip(lines) {
-            buf.set_stringn(inner.x, y, shorten(line, room), room, Style::default());
+            buf.set_stringn(inner.x, y, shorten(&line, room), room, Style::default());
         }
-        let mut x = inner.x;
-        for (answer, selected) in [(texts.yes, yes), (texts.no, !yes)] {
+        for ((answer, selected), place) in [(texts.yes, yes), (texts.no, !yes)].into_iter().zip(self.quit_answers()) {
             let style = if selected { Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD) } else { Style::default() };
-            let room = inner.right().saturating_sub(x) as usize;
-            x = buf.set_stringn(x, inner.bottom() - 1, format!(" {answer} "), room, style).0 + 2;
+            buf.set_stringn(place.x, place.y, format!(" {answer} "), place.width as usize, style);
         }
     }
 
@@ -416,19 +441,24 @@ impl App {
         }
     }
 
-    fn draw_settings(&self, buf: &mut Buffer, index: usize) {
+    /// Okno nastavení, kolik řádků nabídky se do něj vejde a pořadí prvního z nich.
+    pub(super) fn settings_window(&self, index: usize) -> (Rect, u16, usize) {
         let count = Setting::ALL.len() as u16;
         // Pod seznamem je prázdný řádek a vysvětlivka k vybranému nastavení.
         let (w, h) = (62.min(self.area.width), (count + 4).min(self.area.height));
         let area = Rect::new(self.area.x + (self.area.width - w) / 2, self.area.y + (self.area.height - h) / 2, w, h);
+        let inner = h.saturating_sub(2);
+        let rows = if inner >= count + 2 { count } else { inner };
+        (area, rows, (index + 1).saturating_sub(rows as usize))
+    }
+
+    fn draw_settings(&self, buf: &mut Buffer, index: usize) {
+        let (area, rows, first) = self.settings_window(index);
         let texts = &t().settings;
         self.draw_box(buf, area, texts.title, texts.keys);
         let inner = area.inner(Margin::new(1, 1));
         let room = inner.width.saturating_sub(2) as usize;
         let dim = Style::new().fg(Color::DarkGray);
-        let explained = inner.height >= count + 2;
-        let rows = if explained { count } else { inner.height };
-        let first = (index + 1).saturating_sub(rows as usize);
         let widest = Setting::ALL.iter().map(|s| s.label().width()).max().unwrap_or(0);
         for (row, (i, setting)) in Setting::ALL.into_iter().enumerate().skip(first).take(rows as usize).enumerate() {
             let line = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
@@ -449,7 +479,7 @@ impl App {
                 buf.set_style(line, Style::new().fg(Color::Reset).add_modifier(Modifier::REVERSED));
             }
         }
-        if explained {
+        if inner.height > rows {
             let output = player::video_output(self.video_protocol());
             let hint = match Setting::ALL[index] {
                 Setting::Images => match self.images.show {

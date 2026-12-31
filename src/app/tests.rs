@@ -16,6 +16,7 @@ use super::view::View;
 use crate::download::tests::serve;
 use crate::net::{Request, Response};
 use crate::page::Page;
+use crate::settings::Setting;
 use crate::storage::Paths;
 
 const WIDTH: u16 = 80;
@@ -950,16 +951,21 @@ fn other_runs_keep_saved_tabs() {
     assert!(t.message().starts_with("Panely z minula nejdou obnovit: ") && t.title() == "Pavouk", "{}", t.message());
 }
 
+fn send(t: &mut Tester, kind: MouseEventKind, column: u16, row: u16) {
+    t.app.event(Event::Mouse(MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE }));
+}
+
+/// Klikne na první výskyt textu na obrazovce.
+fn click(t: &mut Tester, text: &str) {
+    let screen = t.screen();
+    let place = |(row, line): (usize, &str)| Some((line[..line.find(text)?].chars().count() as u16, row as u16));
+    let (column, row) = screen.lines().enumerate().find_map(place).unwrap_or_else(|| panic!("{text}: {screen}"));
+    send(t, MouseEventKind::Down(MouseButton::Left), column, row);
+}
+
 #[test]
 fn outline_takes_mouse() {
     let mut t = chapters("outline-mouse");
-    let send = |t: &mut Tester, kind, column, row| t.app.event(Event::Mouse(MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE }));
-    let click = |t: &mut Tester, text: &str| {
-        let screen = t.screen();
-        let place = |(row, line): (usize, &str)| Some((line[..line.find(text)?].chars().count() as u16, row as u16));
-        let (column, row) = screen.lines().enumerate().find_map(place).unwrap_or_else(|| panic!("{text}: {screen}"));
-        send(t, MouseEventKind::Down(MouseButton::Left), column, row);
-    };
     let line = |t: &Tester, heading: usize| t.view().layout.headings[heading].line;
     t.press("go");
     click(&mut t, "Skákavka");
@@ -990,4 +996,71 @@ fn outline_takes_mouse() {
     }
     click(&mut t, "Kapitola 33.");
     assert_eq!(t.scroll(), line(&t, 33));
+}
+
+#[test]
+fn settings_take_mouse() {
+    let mut t = Tester::with_page("settings-mouse", &long("A"));
+    t.press("S");
+    click(&mut t, "nejvýš 100 znaků");
+    assert!(t.app.wide && start(&t.dir).wide && t.app.settings_index() == Some(1));
+    click(&mut t, "Šířka textu");
+    assert!(!t.app.wide);
+    // Název okna, prázdný řádek, vysvětlivka ani místo vedle nic nepřepnou.
+    let settings = |t: &Tester| Setting::ALL.map(|s| t.app.choice(s));
+    let before = settings(&t);
+    for text in ["Nastavení", "Kratší řádky", "Esc zavře", "řádek 1 "] {
+        click(&mut t, text);
+        assert_eq!((settings(&t), t.app.settings_index()), (before, Some(1)), "{text}");
+    }
+    let hint = t.screen().lines().position(|l| l.contains("Kratší řádky")).unwrap() as u16;
+    send(&mut t, MouseEventKind::Down(MouseButton::Left), 40, hint - 1);
+    assert_eq!(settings(&t), before);
+    // Kolečko posouvá výběr, ne stránku.
+    send(&mut t, MouseEventKind::ScrollDown, 40, 10);
+    send(&mut t, MouseEventKind::ScrollDown, 40, 10);
+    send(&mut t, MouseEventKind::ScrollUp, 40, 10);
+    assert_eq!((t.app.settings_index(), t.scroll()), (Some(2), 0));
+    click(&mut t, "Stahovat do");
+    assert!(t.screen().contains("Složka pro stažené soubory: "));
+    // Rozepsaná složka se kliknutím neztratí.
+    t.press("x");
+    click(&mut t, "Režim čtení");
+    assert!(t.screen().contains("stazenex") && !t.app.reader);
+}
+
+#[test]
+fn select_takes_mouse() {
+    let options: String = (0..50).map(|n| format!("<option>volba {n}.")).collect();
+    let mut t = Tester::with_page("select-mouse", &format!("<title>A</title><form><select name=s>{options}</select></form>"));
+    let selected = |t: &Tester| t.view().page.fields[0].selected;
+    t.press("\t\n");
+    click(&mut t, "volba 7.");
+    assert_eq!(selected(&t), 7);
+    assert!(!t.screen().contains("volba 8."), "nabídka se zavřela");
+    // Posunutá nabídka.
+    t.press("\n");
+    for _ in 0..30 {
+        send(&mut t, MouseEventKind::ScrollDown, 1, 1);
+    }
+    send(&mut t, MouseEventKind::Down(MouseButton::Left), 1, 1);
+    assert_eq!(selected(&t), 7, "kliknutí vedle nic nevybere");
+    click(&mut t, "volba 25.");
+    assert_eq!(selected(&t), 25);
+}
+
+#[test]
+fn quit_question_takes_mouse() {
+    let mut t = Tester::with_page("quit-mouse", "<title>A</title><p>text</p>");
+    t.press("Oabout:help\nq");
+    // Mezera mezi odpověďmi ani otázka neznamenají nic, kolečko odpověď nemění.
+    click(&mut t, "  Ne ");
+    click(&mut t, "Má se Pavouk");
+    send(&mut t, MouseEventKind::ScrollDown, 1, 1);
+    assert!(!t.app.quit && t.screen().contains("Má se Pavouk ukončit?"));
+    click(&mut t, "Ne ");
+    assert!(!t.app.quit && !t.screen().contains("Má se Pavouk ukončit?"));
+    t.press("q");
+    click(&mut t, "Ano");
+    assert!(t.app.quit);
 }

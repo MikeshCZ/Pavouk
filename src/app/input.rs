@@ -3,6 +3,7 @@
 use ratatui::crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
+use ratatui::layout::{Margin, Position, Rect};
 
 use super::App;
 use super::tabs::Nav;
@@ -457,6 +458,47 @@ impl App {
         }
     }
 
+    /// Myš v nabídce nad stránkou: kliknutí znamená totéž co výběr a Enter, kolečko posouvá výběr.
+    fn mouse_in_window(&mut self, mouse: MouseEvent) {
+        let press = |app: &mut Self, code| app.key(KeyEvent::from(code));
+        let menu = matches!(self.mode, Mode::Settings { .. } | Mode::Select { .. });
+        let at = Position::new(mouse.column, mouse.row);
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {}
+            MouseEventKind::ScrollDown if menu => return press(self, KeyCode::Down),
+            MouseEventKind::ScrollUp if menu => return press(self, KeyCode::Up),
+            _ => return,
+        }
+        // Řádek nabídky pod myší, pokud leží v okně o daném počtu řádků.
+        let row = |area: Rect, rows: u16, first: usize| {
+            let inner = Rect { height: rows, ..area.inner(Margin::new(1, 1)) };
+            inner.contains(at).then(|| first + (at.y - inner.y) as usize)
+        };
+        match self.mode {
+            Mode::Settings { index } => {
+                let (area, rows, first) = self.settings_window(index);
+                if let Some(index) = row(area, rows, first) {
+                    self.mode = Mode::Settings { index };
+                    press(self, KeyCode::Enter);
+                }
+            }
+            Mode::Select { field, index } => {
+                let (area, first) = self.select_window(field, index);
+                if let Some(index) = row(area, area.height.saturating_sub(2), first) {
+                    self.mode = Mode::Select { field, index };
+                    press(self, KeyCode::Enter);
+                }
+            }
+            Mode::Quit { .. } => {
+                if let Some(answer) = self.quit_answers().iter().position(|place| place.contains(at)) {
+                    self.mode = Mode::Quit { yes: answer == 0 };
+                    press(self, KeyCode::Enter);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn mouse(&mut self, mouse: MouseEvent) {
         if let Mode::Prefix(_) = self.mode {
             // Samotný pohyb myši rozepsanou zkratku nezruší.
@@ -469,7 +511,7 @@ impl App {
             return self.mouse_in_outline(&outline, mouse);
         }
         if !matches!(self.mode, Mode::Normal) {
-            return;
+            return self.mouse_in_window(mouse);
         }
         match mouse.kind {
             MouseEventKind::ScrollDown => self.tabs.view_mut().scroll_by(3),

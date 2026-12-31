@@ -207,7 +207,7 @@ Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Opti
 
 ### Nastavení
 
-Klávesa `S` otevře nabídku hlavních nastavení. Šipkami vybereš řádek, `Enter` nebo mezerník ho přepne na další možnost, `←` na předchozí a `Esc` nabídku zavře.
+Klávesa `S` otevře nabídku hlavních nastavení. Šipkami vybereš řádek, `Enter` nebo mezerník ho přepne na další možnost, `←` na předchozí a `Esc` nabídku zavře. Řádek přepne i kliknutí myší.
 
 | Nastavení | Výchozí | Další možnosti | Klávesy na stránce |
 | --- | --- | --- | --- |
