@@ -1189,7 +1189,7 @@ dependencies = [
 
 [[package]]
 name = "pavouk"
-version = "0.2.1"
+version = "0.3.0-dev"
 dependencies = [
  "base64",
  "directories",
