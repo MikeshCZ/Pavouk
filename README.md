@@ -268,7 +268,9 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/youtube.rs` | rozpoznání videí z YouTube a jejich stránka |
 | `src/reader.rs` | hledání článku pro režim čtení |
 | `src/player.rs` | zvuk, video a PDF v terminálu |
-| `src/render.rs` | převod HTML na řádky textu |
+| `src/render/mod.rs` | převod HTML na řádky textu |
+| `src/render/out.rs` | skládání slov do řádků a odsazení |
+| `src/render/table.rs` | tabulky |
 | `src/style.html` | ukázková stránka pro `--style` |
 | `src/images.rs` | stahování a příprava obrázků |
 | `src/js.rs` | načítání přes headless Firefox (WebDriver BiDi) |
