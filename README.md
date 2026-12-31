@@ -37,7 +37,7 @@ Kliknutím se obrázek zvětší.
 
 ## Funkce
 
-- panely, historie, záložky a hledání na stránce
+- panely, historie, záložky a hledání na stránce, kterému nevadí chybějící háčky a čárky
 - formuláře a trvalé cookies
 - obrázky PNG, JPEG, GIF a WebP přes sixel, kitty nebo iTerm2 protokol, jinde složené ze znaků
 - zvuk, video a dokumenty PDF přímo v terminálu přes volitelné programy, jinak ve výchozí aplikaci
@@ -149,7 +149,7 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vyc
 | `gg` / `G`, `Home` / `End` | začátek / konec stránky |
 | `m` | přeskočit na hlavní obsah |
 | `zr` | režim čtení: jen článek bez okolí stránky, zůstává zapnutý i pro další stránky |
-| `/`, pak `n` / `N` | hledat na stránce, další / předchozí výskyt |
+| `/`, pak `n` / `N` | hledat na stránce bez ohledu na velikost písmen a diakritiku, další / předchozí výskyt |
 
 **Adresy, odkazy a formuláře**
 
@@ -279,6 +279,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/page.rs` | DOM, formuláře a jejich odeslání |
 | `src/pages.rs` | vnitřní stránky: domovská, nápověda, README, licence, chyby |
 | `src/youtube.rs` | rozpoznání videí z YouTube a jejich stránka |
+| `src/search.rs` | hledání textu na stránce |
 | `src/reader.rs` | hledání článku pro režim čtení |
 | `src/player.rs` | zvuk, video a PDF v terminálu |
 | `src/render/mod.rs` | převod HTML na řádky textu |

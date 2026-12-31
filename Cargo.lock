@@ -1195,6 +1195,7 @@ dependencies = [
  "directories",
  "ego-tree",
  "encoding_rs",
+ "icu_normalizer",
  "image",
  "libc",
  "percent-encoding",

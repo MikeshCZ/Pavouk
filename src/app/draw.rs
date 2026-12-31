@@ -11,11 +11,10 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::App;
 use super::input::{Mode, PromptKind};
 use super::tabs::Tab;
-use super::view::matches;
 use crate::images::Show;
 use crate::page::{Kind, clean};
 use crate::player::{self, Playback};
-use crate::render::{Item, Media, line_text};
+use crate::render::{Item, Media};
 use crate::settings::Setting;
 use crate::texts::t;
 
@@ -131,13 +130,13 @@ impl App {
                 };
                 x = buf.set_stringn(x, y, &span.text, right.saturating_sub(x) as usize, style).0;
             }
-            if !self.search.is_empty() {
-                for (start, width) in matches(&line_text(line), &self.search) {
-                    let start = left.saturating_add(start as u16);
-                    let area = Rect::new(start, y, width as u16, 1).intersection(self.area);
-                    buf.set_style(area, Style::new().bg(Color::Yellow).fg(Color::Black));
-                }
-            }
+        }
+        let scroll = self.tabs.view().scroll;
+        let shown = scroll..scroll + self.area.height as usize;
+        let hits = self.tabs.view_mut().search(&self.search);
+        for &(line, col, width) in hits.iter().flat_map(|h| &h.places).filter(|p| shown.contains(&p.0)) {
+            let place = Rect::new(left.saturating_add(col as u16), self.area.y + (line - scroll) as u16, width as u16, 1);
+            buf.set_style(place.intersection(self.area), Style::new().bg(Color::Yellow).fg(Color::Black));
         }
         self.draw_pictures(buf, left);
         if let Mode::Hints { typed, .. } = &self.mode {

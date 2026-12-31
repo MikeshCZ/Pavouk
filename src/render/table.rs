@@ -5,7 +5,7 @@ use ratatui::style::{Color, Modifier, Style};
 use scraper::Node;
 
 use super::out::{Out, push_str};
-use super::{Ctx, Frame, Line, Picture, Renderer, Span, UNBOUNDED, line_width};
+use super::{Ctx, Frame, Line, Renderer, Span, UNBOUNDED, line_width};
 use crate::page::{attr, tag};
 
 /// Barva čar.
@@ -114,14 +114,10 @@ impl<'a> Renderer<'a> {
             let width = columns.width(c);
             cells.push(Rendered { col: c.col, width, out: self.cell(c.node, width.max(1), ctx) });
         }
-        // Kotvy a obrázky mají místo podle buňky, teď dostanou to na stránce.
+        // Kotvy, obrázky a text mají místo podle buňky, teď dostanou to na stránce.
         let base = self.out.lines.len() + (self.out.blank.is_some() && !self.out.lines.is_empty()) as usize;
-        let indent = self.out.width - self.out.avail().min(self.out.width);
         for cell in &mut cells {
-            let left = indent + columns.start(cell.col);
-            self.out.anchors.extend(cell.out.anchors.drain(..).map(|(n, l)| (n, l + base)));
-            let moved = cell.out.pictures.drain(..).map(|p| Picture { line: p.line + base, col: p.col + left, ..p });
-            self.out.pictures.extend(moved);
+            self.out.adopt(&mut cell.out, base, self.out.indent() + columns.start(cell.col));
         }
         let height = cells.iter().map(|c| c.out.lines.len()).max().unwrap_or(0);
         for i in 0..height {

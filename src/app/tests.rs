@@ -323,6 +323,8 @@ fn searches() {
     assert_eq!(t.scroll(), 78);
     t.press("n");
     assert_eq!(t.message(), "Další výskyty jsou už na obrazovce");
+    t.press("/radek 12\n");
+    assert_eq!(t.scroll(), 12, "bez háčků a čárek, za koncem stránky se pokračuje od začátku");
     t.press("/nic\n");
     assert_eq!(t.message(), "„nic“ na stránce není");
     t.press("\x1bn");
@@ -522,4 +524,28 @@ fn quit_question_fits_small_window() {
         let screen: String = terminal.backend().buffer().content.iter().map(|c| c.symbol()).collect();
         assert!(screen.contains(" Ano ") && screen.contains("Má se"), "{width}x{height}: {screen}");
     }
+}
+
+#[test]
+fn highlights_wrapped_phrase() {
+    let words = "slovo ".repeat(11);
+    let mut t = Tester::with_page("search-wrap", &format!("<title>A</title><p>{words} první část <b>dru</b>há část</p><p>konec</p>"));
+    t.press("/cast druha\n");
+    let highlighted = |t: &mut Tester| {
+        let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
+        terminal.draw(|f| t.app.draw(f)).unwrap();
+        let cells = terminal.backend().buffer().content.clone();
+        let marked = |row: &[ratatui::buffer::Cell]| row.iter().filter(|c| c.bg == ratatui::style::Color::Yellow).map(|c| c.symbol()).collect::<String>();
+        cells.chunks(WIDTH as usize).map(marked).filter(|row| !row.is_empty()).collect::<Vec<_>>()
+    };
+    // Část věty před zalomením a zbytek na dalším řádku.
+    let found = highlighted(&mut t);
+    assert_eq!((t.message(), found.concat().as_str()), ("", "částdruhá"), "{found:?}");
+    assert_eq!(found.len(), 2);
+    // Po změně šířky se výskyt najde na novém místě.
+    t.app.area.width = 40;
+    t.app.fit();
+    assert_eq!(t.app.tabs.view_mut().search("cast druha").len(), 1);
+    t.press("\x1b");
+    assert!(highlighted(&mut t).is_empty());
 }

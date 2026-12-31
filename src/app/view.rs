@@ -1,7 +1,7 @@
 //! Zobrazená stránka: rozvržení, posun, výběr prvku a hledání.
 
 use ratatui_image::picker::ProtocolType;
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthStr;
 use url::Url;
 
 use super::App;
@@ -11,6 +11,7 @@ use crate::page::Page;
 use crate::pages::internal_page;
 use crate::reader::{self, Article};
 use crate::render::{Item, Layout, line_text, render};
+use crate::search::{self, Hit};
 use crate::settings::Setting;
 use crate::texts::{self, t};
 
@@ -39,6 +40,9 @@ pub(super) struct View {
     images: u64,
     pub(super) scroll: usize,
     pub(super) focus: Option<usize>,
+    /// Naposledy hledaný text a jeho výskyty v současném rozvržení.
+    searched: String,
+    hits: Vec<Hit>,
 }
 
 impl View {
@@ -46,7 +50,7 @@ impl View {
         let article = find_article(&page, look);
         let width = if article.is_some() { look.reader_width } else { look.width };
         let layout = lay_out(&page, width, images, article.as_ref());
-        Self { page, layout, look, article, width, images: images.version, scroll: 0, focus: None }
+        Self { page, layout, look, article, width, images: images.version, scroll: 0, focus: None, searched: String::new(), hits: Vec::new() }
     }
 
     /// Rozvrhne stránku znovu, protože se změnil její obsah.
@@ -72,6 +76,8 @@ impl View {
         let width = if self.article.is_some() { look.reader_width } else { look.width };
         let old = std::mem::replace(&mut self.layout, lay_out(&self.page, width, images, self.article.as_ref()));
         self.images = images.version;
+        self.searched.clear();
+        self.hits.clear();
         if before != self.article.is_some() {
             // Prvky se přečíslovaly, místo ke čtení se proto hledá podle textu.
             self.focus = None;
@@ -202,20 +208,27 @@ impl View {
 
     // ---- hledání ----
 
+    /// Výskyty hledaného textu. Znovu je hledá, jen když se změnil text nebo rozvržení.
+    pub(super) fn search(&mut self, text: &str) -> &[Hit] {
+        if self.searched != text {
+            self.hits = search::search(&self.layout, text);
+            self.searched = text.to_string();
+        }
+        &self.hits
+    }
+
     /// Posune stránku na další, nebo předchozí řádek s textem. `include_current` bere i ten horní na obrazovce.
     pub(super) fn find(&mut self, text: &str, forward: bool, include_current: bool) -> Found {
-        let lines = &self.layout.lines;
-        let n = lines.len();
-        let hit = |i: &usize| !matches(&line_text(&lines[*i]), text).is_empty();
         // Hledá se od horního okraje; po posunu je nalezený řádek právě tam.
         let at = self.scroll;
+        let hits = self.search(text);
+        // Za posledním výskytem se pokračuje prvním a před prvním posledním.
         let found = if forward {
-            let first = if include_current { 0 } else { 1 };
-            (first..n + first).map(|d| (at + d) % n.max(1)).find(hit)
+            hits.iter().find(|h| h.line() > at || include_current && h.line() == at).or(hits.first())
         } else {
-            (1..=n).map(|d| (at + n - d) % n).find(hit)
+            hits.iter().rev().find(|h| h.line() < at).or(hits.last())
         };
-        let Some(line) = found else { return Found::Nowhere };
+        let Some(line) = found.map(Hit::line) else { return Found::Nowhere };
         self.scroll_to(line);
         if self.scroll == at && !include_current { Found::AlreadyVisible } else { Found::Moved }
     }
@@ -354,36 +367,5 @@ impl App {
             self.images.request(&view.layout.wanted, &view.page.url);
         }
         view.clamp();
-    }
-}
-
-/// Výskyty hledaného textu jako (sloupec, šířka), bez ohledu na velikost písmen.
-pub(super) fn matches(text: &str, needle: &str) -> Vec<(usize, usize)> {
-    let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
-    let needle: Vec<char> = needle.chars().map(lower).collect();
-    let chars: Vec<char> = text.chars().collect();
-    let width = |cs: &[char]| cs.iter().map(|c| c.width().unwrap_or(0)).sum::<usize>();
-    let mut found = Vec::new();
-    let mut i = 0;
-    while !needle.is_empty() && i + needle.len() <= chars.len() {
-        if chars[i..i + needle.len()].iter().map(|&c| lower(c)).eq(needle.iter().copied()) {
-            found.push((width(&chars[..i]), width(&chars[i..i + needle.len()])));
-            i += needle.len();
-        } else {
-            i += 1;
-        }
-    }
-    found
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finds_matches_in_columns() {
-        assert_eq!(matches("Kůň a KŮŇ", "kůň"), [(0, 3), (6, 3)]);
-        assert_eq!(matches("日本 a", "A"), [(5, 1)]);
-        assert!(matches("abc", "").is_empty());
     }
 }

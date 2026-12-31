@@ -63,8 +63,30 @@ pub struct Picture {
     pub item: Option<usize>,
 }
 
+/// Jak úsek textu navazuje na předchozí.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Join {
+    /// Nenavazuje, začíná jím odstavec, buňka tabulky a podobně.
+    Nothing,
+    /// Řádek skončil v mezeře nebo značkou `br`.
+    Space,
+    /// Řádek se zalomil uprostřed slova.
+    Word,
+}
+
+/// Souvislý úsek textu na jednom řádku. Nepatří do něj odsazení, rámečky ani sousední buňky tabulky.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    pub line: usize,
+    pub col: usize,
+    pub width: usize,
+    pub join: Join,
+}
+
 pub struct Layout {
     pub lines: Vec<Line>,
+    /// Text stránky v pořadí, v jakém se čte.
+    pub parts: Vec<Part>,
     pub pictures: Vec<Picture>,
     /// Obrázky, které by se zobrazily, kdyby byly stažené.
     pub wanted: Vec<Url>,
@@ -109,7 +131,7 @@ pub fn render(page: &Page, width: usize, images: Option<&Sizes>, frames: bool, a
     let root = article.and_then(|a| page.html.tree.get(a.root)).unwrap_or(page.html.tree.root());
     r.walk(root, Ctx::default());
     r.out.flush();
-    let Out { lines, anchors, pictures, .. } = r.out;
+    let Out { lines, parts, anchors, pictures, .. } = r.out;
     let mut wanted = r.wanted;
     let mut seen = HashSet::new();
     wanted.retain(|u| seen.insert(u.clone()));
@@ -134,7 +156,7 @@ pub fn render(page: &Page, width: usize, images: Option<&Sizes>, frames: bool, a
             map.entry(name).or_insert(line);
         }
     }
-    Layout { lines, pictures, wanted, items: r.items, positions, anchors: map, main }
+    Layout { lines, parts, pictures, wanted, items: r.items, positions, anchors: map, main }
 }
 
 /// Umí terminál 24bitové barvy?
@@ -407,13 +429,10 @@ impl<'a> Renderer<'a> {
             let mut line = edge("╭─┐".into());
             push_str(&mut line, &title.0, Style::new().add_modifier(Modifier::BOLD), None);
             push_str(&mut line, &format!("┌{}╮", "─".repeat(width - 1 - title.1)), dim, None);
-            self.out.push_line(line);
+            let line = self.out.push_line(line);
+            self.out.parts.push(Part { line, col: self.out.indent() + 3, width: title.1, join: Join::Nothing });
         }
-        let base = self.out.lines.len();
-        let left = self.out.width - self.out.avail().min(self.out.width) + 2;
-        self.out.anchors.extend(inner.anchors.drain(..).map(|(n, l)| (n, l + base)));
-        let moved = inner.pictures.drain(..).map(|p| Picture { line: p.line + base, col: p.col + left, ..p });
-        self.out.pictures.extend(moved);
+        self.out.adopt(&mut inner, self.out.lines.len(), self.out.indent() + 2);
         for (i, content) in inner.lines.into_iter().enumerate() {
             let (start, end, fill) = if frame.rule == Some(i) { ("├─", "─┤", "─") } else { ("│ ", " │", " ") };
             let missing = width.saturating_sub(line_width(&content));

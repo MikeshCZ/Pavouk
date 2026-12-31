@@ -6,7 +6,7 @@ use ratatui::style::{Color, Style};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use url::Url;
 
-use super::{Ctx, Line, Picture, Span};
+use super::{Ctx, Join, Line, Part, Picture, Span};
 
 struct Prefix {
     /// Odrážka pro první řádek, má stejnou šířku jako `rest`.
@@ -28,6 +28,9 @@ pub(super) struct Out {
     pub(super) blank: Option<usize>,
     pub(super) anchors: Vec<(String, usize)>,
     pub(super) pictures: Vec<Picture>,
+    pub(super) parts: Vec<Part>,
+    /// Jak rozepsaný řádek navazuje na předchozí.
+    join: Join,
     /// Počet dosud vypsaných znaků.
     pub(super) emitted: usize,
     /// Prvky, které mají při zápisu řádku dostat rámeček.
@@ -55,6 +58,8 @@ impl Out {
             blank: None,
             anchors: Vec::new(),
             pictures: Vec::new(),
+            parts: Vec::new(),
+            join: Join::Nothing,
             emitted: 0,
             boxed: HashSet::new(),
         }
@@ -63,6 +68,18 @@ impl Out {
     pub(super) fn avail(&self) -> usize {
         let used: usize = self.prefixes.iter().map(|p| p.rest.width()).sum();
         self.width.saturating_sub(used).max(1)
+    }
+
+    /// Sloupec, kde začíná obsah řádku.
+    pub(super) fn indent(&self) -> usize {
+        self.width - self.avail().min(self.width)
+    }
+
+    /// Převezme, co si o svých řádcích pamatuje samostatně vykreslený obsah, který na stránce leží od daného místa.
+    pub(super) fn adopt(&mut self, inner: &mut Self, line: usize, col: usize) {
+        self.anchors.extend(inner.anchors.drain(..).map(|(n, l)| (n, l + line)));
+        self.pictures.extend(inner.pictures.drain(..).map(|p| Picture { line: p.line + line, col: p.col + col, ..p }));
+        self.parts.extend(inner.parts.drain(..).map(|p| Part { line: p.line + line, col: p.col + col, ..p }));
     }
 
     fn put_char(&mut self, c: char, style: Style, item: Option<usize>) {
@@ -119,6 +136,7 @@ impl Out {
         let space = self.space.take().filter(|_| !self.cur.is_empty());
         if !self.cur.is_empty() && self.cur_w + space.is_some() as usize + word_w > avail {
             self.commit();
+            self.join = if space.is_some() { Join::Space } else { Join::Word };
         } else if let Some((style, item)) = space {
             // Mezera patří k odkazu, jen když jím pokračuje i následující slovo.
             let inside = item.is_some() && word[0].item == item && self.cur.last().is_some_and(|s| s.item == item);
@@ -138,6 +156,7 @@ impl Out {
                 let w = c.width().unwrap_or(0);
                 if self.cur_w + w > avail && !self.cur.is_empty() {
                     self.commit();
+                    self.join = Join::Word;
                 }
                 push_str(&mut self.cur, c.encode_utf8(&mut [0; 4]), s.style, s.item);
                 self.cur_w += w;
@@ -147,11 +166,20 @@ impl Out {
 
     fn commit(&mut self) {
         let content = std::mem::take(&mut self.cur);
-        self.cur_w = 0;
-        self.push_line(content);
+        let content_w = std::mem::take(&mut self.cur_w);
+        let join = std::mem::replace(&mut self.join, Join::Nothing);
+        // Odrážka a číslo položky k textu patří, odsazení a svislá čára citace ne.
+        let width = |prefixes: &[Prefix]| prefixes.iter().map(|p| p.rest.width()).sum::<usize>();
+        let marker = self.prefixes.iter().position(|p| p.first.is_some()).unwrap_or(self.prefixes.len());
+        let (col, marker_w) = (width(&self.prefixes[..marker]), width(&self.prefixes[marker..]));
+        let line = self.push_line(content);
+        if content_w > 0 {
+            self.parts.push(Part { line, col, width: marker_w + content_w, join });
+        }
     }
 
-    pub(super) fn push_line(&mut self, content: Line) {
+    /// Zapíše řádek a vrátí jeho pořadí.
+    pub(super) fn push_line(&mut self, content: Line) -> usize {
         if let Some(depth) = self.blank.take() {
             self.push_blank(depth);
         }
@@ -164,7 +192,11 @@ impl Out {
             push_str(&mut line, &text, dim, None);
         }
         line.extend(content);
-        let Some((top, bottom)) = edges else { return self.lines.push(line) };
+        let at = self.lines.len();
+        let Some((top, bottom)) = edges else {
+            self.lines.push(line);
+            return at;
+        };
         let edge = |content: Line| {
             let mut line = Line::new();
             push_str(&mut line, &rest, dim, None);
@@ -172,6 +204,7 @@ impl Out {
             line
         };
         self.lines.extend([edge(top), line, edge(bottom)]);
+        at + 1
     }
 
     /// Horní a dolní hrany rámečků kolem polí na řádku, pokud na něm nějaká jsou.
@@ -210,10 +243,9 @@ impl Out {
     pub(super) fn picture(&mut self, url: Url, cols: usize, rows: usize, item: Option<usize>) {
         self.flush();
         for row in 0..rows {
-            self.push_line(vec![Span { text: " ".repeat(cols), style: Style::default(), item }]);
+            let line = self.push_line(vec![Span { text: " ".repeat(cols), style: Style::default(), item }]);
             if row == 0 {
-                let line = self.lines.len() - 1;
-                let col = self.width - self.avail().min(self.width);
+                let col = self.indent();
                 self.pictures.push(Picture { url: url.clone(), line, col, cols, rows, item });
             }
         }
@@ -227,6 +259,7 @@ impl Out {
         if !self.cur.is_empty() {
             self.commit();
         }
+        self.join = Join::Nothing;
     }
 
     /// Vynucený konec řádku, i prázdného.
@@ -234,6 +267,7 @@ impl Out {
         self.flush_word();
         self.space = None;
         self.commit();
+        self.join = Join::Space;
     }
 
     pub(super) fn margin(&mut self) {

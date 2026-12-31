@@ -12,6 +12,7 @@ mod platform;
 mod player;
 mod reader;
 mod render;
+mod search;
 mod settings;
 mod storage;
 mod texts;

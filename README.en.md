@@ -39,7 +39,7 @@ Click an image to enlarge it.
 
 ## Features
 
-- tabs, history, bookmarks and search on the page
+- tabs, history, bookmarks and search on the page, which does not mind missing accents
 - forms and persistent cookies
 - PNG, JPEG, GIF and WebP images through the sixel, kitty or iTerm2 protocol, made of characters elsewhere
 - audio, video and PDF documents right in the terminal through optional programs, otherwise in the default app
@@ -151,7 +151,7 @@ The same overview is shown in the program with `?` or `F1`. The shortcuts are ba
 | `gg` / `G`, `Home` / `End` | top / bottom of the page |
 | `m` | skip to the main content |
 | `zr` | reader mode: only the article without the rest of the page, stays on for other pages |
-| `/`, then `n` / `N` | search the page, next / previous match |
+| `/`, then `n` / `N` | search the page regardless of case and accents, next / previous match |
 
 **Addresses, links and forms**
 
