@@ -1,9 +1,12 @@
 //! Načtený dokument: DOM, formulářová pole a sestavení odesílaných dat.
 
+use std::collections::HashMap;
+
 use ego_tree::{NodeId, NodeRef};
 use scraper::{Html, Node};
 use url::Url;
 
+use crate::drawing::{self, Drawing};
 use crate::net::{Request, Response};
 use crate::texts::t;
 use crate::youtube;
@@ -49,6 +52,8 @@ pub struct Page {
     pub title: String,
     pub html: Html,
     pub fields: Vec<Field>,
+    /// Kresby SVG vložené přímo do stránky, které se mají zobrazit.
+    pub drawings: HashMap<NodeId, Drawing>,
 }
 
 pub fn attr<'a>(node: NodeRef<'a, Node>, name: &str) -> Option<&'a str> {
@@ -97,7 +102,8 @@ impl Page {
             .and_then(|n| res.url.join(attr(n, "href")?).ok())
             .unwrap_or_else(|| res.url.clone());
         let fields = collect_fields(&html);
-        Self { request, url: res.url, base, title, html, fields }
+        let drawings = drawing::collect(html.tree.root());
+        Self { request, url: res.url, base, title, html, fields, drawings }
     }
 
     pub fn resolve(&self, href: &str) -> Option<Url> {

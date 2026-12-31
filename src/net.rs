@@ -212,7 +212,7 @@ fn fetch_file(url: &Url) -> Result<Response, String> {
         return Err((t().net.not_file)(&path.display()));
     }
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp") {
+    if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg") {
         return Ok(Response { url: url.clone(), status: 200, html: image_page(url), pdf: None });
     }
     if extension == "pdf" {
@@ -229,7 +229,7 @@ fn fetch_file(url: &Url) -> Result<Response, String> {
 }
 
 fn is_image(mime: &str) -> bool {
-    matches!(mime, "image/png" | "image/jpeg" | "image/gif" | "image/webp")
+    matches!(mime, "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/svg+xml")
 }
 
 /// Logo na domovskou stránku.
@@ -249,7 +249,7 @@ pub fn fetch_image(agent: &ureq::Agent, url: &Url, referer: Option<&str>) -> Opt
         let meta = std::fs::metadata(&path).ok()?;
         return if meta.is_file() && meta.len() <= MAX_BODY { std::fs::read(path).ok() } else { None };
     }
-    let mut request = agent.get(url.as_str()).header("Accept", "image/webp,image/png,image/jpeg,image/gif;q=0.8");
+    let mut request = agent.get(url.as_str()).header("Accept", "image/webp,image/png,image/jpeg,image/svg+xml,image/gif;q=0.8");
     if let Some(referer) = referer {
         request = request.header("Referer", referer);
     }

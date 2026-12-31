@@ -44,7 +44,7 @@ Click an image to enlarge it.
 - page outline for jumping to a heading
 - optional restoring of tabs on the next start
 - forms and persistent cookies
-- PNG, JPEG, GIF and WebP images through the sixel, kitty or iTerm2 protocol, made of characters elsewhere
+- PNG, JPEG, GIF, WebP and SVG images, including drawings embedded in the page, through the sixel, kitty or iTerm2 protocol, made of characters elsewhere
 - downloading files in the background
 - audio, video and PDF documents right in the terminal through optional programs, otherwise in the default app
 - YouTube videos through `mpv` and `yt-dlp`, both on their own page and embedded elsewhere
@@ -232,6 +232,8 @@ A change in the menu applies at once and is kept for the next start. The `zi`, `
 
 Images “made of characters” are coarser, but they work in every terminal. They are useful when the real ones look wrong. A terminal without graphics always makes them of characters, so the menu does not offer this option there.
 
+A picture with transparent surroundings that would vanish on the page background, such as a black diagram in a dark terminal, gets a light underlay. On a light background, a light drawing gets a dark one.
+
 With **Theme** set to “same as terminal”, Pavouk asks the terminal for its background color on start, picks text colors to match and leaves the background alone. A change made in the terminal while Pavouk runs only shows after you restart Pavouk. If the terminal does not answer, the `COLORFGBG` variable decides, and without it the background is taken as dark. The dark and light themes color the background too, so they work in any terminal. The players and `tdf` have their own colors.
 
 If a video does not show or the picture is broken, set **Video in terminal** to “made of characters”. `mpv` then runs with `--vo=tct`, which works in every terminal, and audio plays without a window. The automatic output depends on the terminal: `--vo=kitty,tct`, `--vo=sixel,tct`, or just `--vo=tct`.
@@ -278,7 +280,8 @@ To change the folder, use the **Download to** row in the settings. Enter a full 
 
 - A page loaded with `J` is not live, it is just a snapshot taken after its scripts have run.
 - Firefox started with `J` does not know the cookies from Pavouk, so logins do not carry over to it.
-- CSS, SVG and file uploads are not supported.
+- CSS and file uploads are not supported.
+- SVG drawings colored by the page style may have different colors. Animations in them are not played.
 - Players that a page builds with JavaScript cannot be started. YouTube is an exception, but without search, playlists and comments.
 - You cannot browse pages while playing media or reading a PDF.
 - Reader mode only guesses what the article is, so on some websites something may be missing or left over.

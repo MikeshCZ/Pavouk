@@ -91,7 +91,8 @@ pub fn extract(page: &Page) -> Option<Article> {
         for child in root.children().filter(|c| !inside.contains(&c.id()) && stats.contains_key(&c.id())) {
             let s = stats[&child.id()];
             let wrapper = matches!(tag(child), "div" | "section" | "header" | "span" | "a");
-            if wrapper && s.prose == 0 && !s.has_h1 && !child.descendants().any(|n| rich(tag(n))) {
+            let kept = |n: NodeRef<Node>| rich(tag(n)) || page.drawings.contains_key(&n.id());
+            if wrapper && s.prose == 0 && !s.has_h1 && !child.descendants().any(kept) {
                 skip.insert(child.id());
             }
         }

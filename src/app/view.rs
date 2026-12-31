@@ -393,7 +393,7 @@ impl App {
             view.relayout(look, &self.images);
         }
         if self.images.show != Show::Nothing {
-            self.images.request(&view.layout.wanted, &view.page.url);
+            self.images.request(&view.layout.wanted, &view.page);
         }
         view.clamp();
     }

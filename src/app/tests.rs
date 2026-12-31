@@ -1,6 +1,8 @@
 //! Testy ovládání: stisknuté klávesy a co je po nich na obrazovce.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use ratatui::Terminal;
@@ -1265,4 +1267,35 @@ fn switches_theme() {
     t.press("\n\n");
     assert!(t.screen().contains("Vzhled              světlý"));
     assert_eq!(start(&t.dir).choice(Setting::Theme), 2);
+}
+
+#[test]
+fn draws_embedded_and_linked_svg() {
+    use ratatui::style::Color;
+
+    let svg = |color| format!("<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'><rect width='100' height='100' fill='{color}'/></svg>");
+    let mut t = Tester::with_page("svg", &format!("{}<img src=b.svg alt=kresba>", svg("#ff0000")));
+    t.write("b.svg", &svg("#000000"));
+    t.app.images.terminal = Some([0; 3]);
+    let mut colors = || {
+        let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
+        for _ in 0..500 {
+            t.app.images.collect();
+            t.app.fit();
+            terminal.draw(|f| t.app.draw(f)).unwrap();
+            if t.view().layout.pictures.len() == 2 && !t.app.images.busy() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let cells = terminal.backend().buffer().content.iter();
+        cells.filter_map(|c| if let Color::Rgb(r, g, b) = c.bg { Some([r, g, b]) } else { None }).collect::<HashSet<_>>()
+    };
+    let drawn = colors();
+    // Červená je na černé vidět, černá kresba ze souboru dostala světlou podložku.
+    assert!(drawn.contains(&[255, 0, 0]) && drawn.contains(&[0; 3]) && drawn.contains(&crate::theme::LIGHT), "{drawn:?}");
+
+    let address = t.url("b.svg");
+    let page = crate::net::fetch(&t.app.agent, &Request::get(address.clone()), false, &AtomicBool::new(false)).unwrap();
+    assert_eq!(page.html, crate::pages::image_page(&address));
 }

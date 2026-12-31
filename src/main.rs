@@ -3,6 +3,7 @@ mod bookmarks;
 mod clipboard;
 mod cookies;
 mod download;
+mod drawing;
 mod history;
 mod images;
 mod js;

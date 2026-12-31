@@ -196,6 +196,9 @@ fn heading_color(name: &str, truecolor: bool) -> Color {
     if truecolor { Color::from_u32(rgb) } else { Color::Indexed(indexed) }
 }
 
+/// V užším místě se místo obrázku vypíše popisek.
+const MIN_PICTURE: usize = 6;
+
 /// Vnitřní název kotvy hlavního obsahu; skutečné id nemůže obsahovat řídicí znak.
 const MAIN: &str = "\0main";
 
@@ -259,7 +262,7 @@ impl<'a> Renderer<'a> {
         let replaced = name == "x-noscript" && self.page.request.js;
         if is_hidden(node)
             || replaced
-            || matches!(name, "script" | "style" | "template" | "svg" | "math" | "canvas" | "datalist" | "title" | "noframes" | "noembed")
+            || matches!(name, "script" | "style" | "template" | "math" | "canvas" | "datalist" | "title" | "noframes" | "noembed")
         {
             return;
         }
@@ -308,6 +311,7 @@ impl<'a> Renderer<'a> {
             "br" => self.out.newline(),
             "a" => self.link(node, ctx),
             "img" => self.image(node, ctx),
+            "svg" => self.drawing(node, ctx),
             "iframe" | "frame" | "video" | "audio" | "embed" => self.media(node, ctx),
             // Co Pavouk neumí zobrazit, za to stránka uvnitř značky nabízí náhradu.
             "object" if self.media_source(node).is_some_and(|src| self.is_pdf(node, src)) => self.media(node, ctx),
@@ -539,12 +543,24 @@ impl<'a> Renderer<'a> {
         self.out.text(&format!("[{alt}]"), ctx);
     }
 
+    /// Kresba zapsaná přímo ve stránce. Ikony a ozdoby mezi `drawings` nejsou.
+    fn drawing(&mut self, node: NodeRef<'a, Node>, ctx: Ctx) {
+        let Some(drawing) = self.page.drawings.get(&node.id()) else { return };
+        let ctx = self.media_ctx(None, ctx);
+        if self.images.is_some() && self.out.avail() >= MIN_PICTURE && self.place(drawing.url.clone(), None, ctx) {
+            return;
+        }
+        if !drawing.label.is_empty() {
+            self.out.text(&format!("[{}]", drawing.label), ctx);
+        }
+    }
+
     /// Vloží obrázek, pokud už je stažený. Jinak ho případně zařadí ke stažení.
     fn picture(&mut self, node: NodeRef<'a, Node>, src: Option<&str>, ctx: Ctx) -> bool {
-        let (Some(images), Some(src)) = (self.images, src) else { return false };
+        let Some(src) = src.filter(|_| self.images.is_some()) else { return false };
         let pixels = |name| attr(node, name).and_then(|v| v.trim().trim_end_matches("px").parse::<u32>().ok());
         let declared = pixels("width").filter(|w| *w > 0);
-        if too_small(declared, pixels("height").filter(|h| *h > 0)) || self.out.avail() < 6 {
+        if too_small(declared, pixels("height").filter(|h| *h > 0)) || self.out.avail() < MIN_PICTURE {
             return false;
         }
         let Some(url) = self.page.resolve(src) else { return false };
@@ -553,6 +569,12 @@ impl<'a> Renderer<'a> {
         if repeated && node.ancestors().any(|n| tag(n) == "x-noscript") {
             return true;
         }
+        self.place(url, declared, ctx)
+    }
+
+    /// `declared` je šířka uvedená v HTML.
+    fn place(&mut self, url: Url, declared: Option<u32>, ctx: Ctx) -> bool {
+        let Some(images) = self.images else { return false };
         match (images.lookup)(&url) {
             Known::Unknown => self.wanted.push(url),
             Known::Missing => {}
@@ -930,6 +952,24 @@ mod tests {
         let pdf = |src: &str| Item::Media { src: src.into(), kind: Media::Document };
         assert_eq!(l.items, [pdf("/a.PDF"), pdf("/b"), Item::Link("/c".into())]);
         assert_eq!(text(html, 40), ["[PDF: A]", "[PDF]", "", "Náhrada, odkaz", "", "nic"]);
+    }
+
+    #[test]
+    fn embedded_drawings_are_pictures() {
+        let html = "<p>a</p><svg width=100 height=40><title>Graf</title><text>x</text></svg><svg width=20 height=20><title>Ikona</title></svg>
+            <a href=/x><svg width=100 height=40></svg></a>";
+        let page = page(html);
+        let draw = |known| {
+            let lookup = move |_: &Url| known;
+            render(&page, 40, Some(&Sizes { font: (10, 20), lookup: &lookup }), false, None)
+        };
+        assert_eq!(text(html, 40), ["a", "", "[Graf]"]);
+        let waiting = draw(Known::Unknown);
+        assert_eq!((waiting.wanted.len(), waiting.pictures.len()), (2, 0));
+        assert!(waiting.wanted.iter().all(|u| u.scheme() == "svg"));
+        let ready = draw(Known::Ready(100, 40));
+        assert_eq!((ready.pictures.len(), ready.pictures[0].item, ready.pictures[1].item), (2, None, Some(0)));
+        assert_eq!(waiting.items, ready.items);
     }
 
     #[test]

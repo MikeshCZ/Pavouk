@@ -42,7 +42,7 @@ Kliknutím se obrázek zvětší.
 - osnova stránky pro rychlý skok na nadpis
 - volitelné obnovení panelů po dalším spuštění
 - formuláře a trvalé cookies
-- obrázky PNG, JPEG, GIF a WebP přes sixel, kitty nebo iTerm2 protokol, jinde složené ze znaků
+- obrázky PNG, JPEG, GIF, WebP a SVG, včetně kreseb vložených přímo do stránky, přes sixel, kitty nebo iTerm2 protokol, jinde složené ze znaků
 - stahování souborů na pozadí
 - zvuk, video a dokumenty PDF přímo v terminálu přes volitelné programy, jinak ve výchozí aplikaci
 - videa z YouTube přes `mpv` a `yt-dlp`, na jejich stránce i vložená jinde
@@ -230,6 +230,8 @@ Změna v nabídce platí hned a zůstane i po dalším spuštění. Klávesy `zi
 
 Obrázky „ze znaků“ jsou hrubší, ale fungují v každém terminálu. Hodí se, když se ty skutečné zobrazují špatně. V terminálu bez grafiky se ze znaků skládají vždycky, takže tam tahle možnost v nabídce není.
 
+Obrázek s průhledným okolím, jehož kresba by na pozadí stránky zanikla, například černé schéma v tmavém terminálu, dostane světlou podložku. Na světlém pozadí se světlá kresba podloží tmavě.
+
 **Vzhled** „podle terminálu“ se při spuštění zeptá terminálu na barvu pozadí a podle ní zvolí barvy textu, pozadí nechá být. Změna v terminálu za běhu se projeví až po novém spuštění Pavouka. Když terminál neodpoví, rozhodne proměnná `COLORFGBG`, a pokud chybí, bere se pozadí jako tmavé. Tmavý a světlý vzhled obarví i pozadí, takže fungují v jakémkoli terminálu. Přehrávače a `tdf` mají barvy vlastní.
 
 Když se video nezobrazí nebo je obraz rozbitý, přepni **Video v terminálu** na „jen ze znaků“. `mpv` se pak spustí s `--vo=tct`, což funguje v každém terminálu, a zvuk se přehraje bez okna. Automaticky se výstup volí podle terminálu: `--vo=kitty,tct`, `--vo=sixel,tct`, nebo jen `--vo=tct`.
@@ -276,7 +278,8 @@ Složku změníš v nastavení na řádku **Stahovat do**. Zadává se celou ces
 
 - Se stránkou načtenou přes `J` už nejde živě pracovat, je to jen snímek po proběhnutí skriptů.
 - Firefox spuštěný přes `J` nezná cookies z Pavouka, takže přihlášení se do něj nepřenese.
-- Chybí podpora CSS, SVG a nahrávání souborů.
+- Chybí podpora CSS a nahrávání souborů.
+- Kresby SVG obarvené až stylem stránky mohou mít jiné barvy. Animace v nich se nepřehrávají.
 - Přehrávače, které stránka skládá až JavaScriptem nejdou spustit. Výjimkou je YouTube, tam ale chybí vyhledávání, seznamy videí a komentáře.
 - Během přehrávání nebo čtení PDF nejde procházet stránky.
 - Režim čtení článek jen odhaduje, na některých webech proto může něco chybět nebo přebývat.
@@ -330,6 +333,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/render/out.rs` | skládání slov do řádků a odsazení |
 | `src/render/table.rs` | tabulky |
 | `src/images.rs` | stahování a příprava obrázků |
+| `src/drawing.rs` | kresby SVG |
 | `src/js.rs` | načítání přes headless Firefox (WebDriver BiDi) |
 | `src/cookies.rs` | trvalé cookies |
 | `src/clipboard.rs` | kopírování do schránky |

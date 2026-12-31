@@ -60,7 +60,11 @@ const TEXT: [Shade; 11] = [
 ];
 const GREEN_HEADING: [Color; 2] = [rgb(0xa6e3a1), Color::Indexed(151)];
 
-const BACKGROUND: Shade = Shade { from: &[Color::Reset], light: hex(0xeff1f5), dark: hex(0x1e1e2e) };
+/// Vlastní pozadí stránky.
+pub const LIGHT: Rgb = hex(0xeff1f5);
+pub const DARK: Rgb = hex(0x1e1e2e);
+
+const BACKGROUND: Shade = Shade { from: &[Color::Reset], light: LIGHT, dark: DARK };
 const FOREGROUND: Shade = Shade { from: &[Color::Reset], light: hex(0x4c4f69), dark: hex(0xcdd6f4) };
 /// Pozadí nalezeného textu a čísel odkazů, písmo je na něm vždycky tmavé.
 const HIGHLIGHT: Shade = Shade { from: &[Color::Yellow], light: hex(0xe5a13f), dark: hex(0xf9e2af) };
@@ -153,6 +157,20 @@ pub fn is_light(color: Option<Rgb>) -> bool {
     color.is_some_and(|[r, g, b]| u32::from(r) * 299 + u32::from(g) * 587 + u32::from(b) * 114 > 127_500)
 }
 
+/// Jas barvy od 0 do 1 podle WCAG.
+pub fn brightness([r, g, b]: Rgb) -> f64 {
+    let channel = |c: u8| {
+        let c = f64::from(c) / 255.0;
+        if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+/// Kontrast dvou jasů, od 1 do 21.
+pub fn contrast(a: f64, b: f64) -> f64 {
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
 /// Nejbližší z 256 barev. Prvních šestnáct si každý terminál určuje sám, proto se nepoužijí.
 fn nearest(color: Rgb) -> u8 {
     let level = |n: u8| if n == 0 { 0 } else { n * 40 + 55 };
@@ -213,15 +231,7 @@ mod tests {
 
     #[test]
     fn text_is_readable() {
-        let channel = |c: u8| {
-            let c = f64::from(c) / 255.0;
-            if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-        };
-        let brightness = |[r, g, b]: Rgb| 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-        let contrast = |a, b| {
-            let (a, b) = (brightness(a), brightness(b));
-            (f64::max(a, b) + 0.05) / (f64::min(a, b) + 0.05)
-        };
+        let contrast = |a, b| contrast(brightness(a), brightness(b));
         for shade in TEXT.iter().chain([&FOREGROUND]) {
             let both = [contrast(shade.light, BACKGROUND.light), contrast(shade.dark, BACKGROUND.dark)];
             assert!(both.iter().all(|c| *c >= 4.5), "{:?}: {both:?}", shade.from);
