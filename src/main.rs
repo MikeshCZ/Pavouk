@@ -9,6 +9,7 @@ mod player;
 mod reader;
 mod render;
 mod settings;
+mod storage;
 mod youtube;
 
 use std::ffi::OsStr;

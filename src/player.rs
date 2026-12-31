@@ -17,8 +17,8 @@ use ratatui::layout::Rect;
 use ratatui_image::picker::ProtocolType;
 use url::Url;
 
-use crate::js::remove_stale;
 use crate::render::{Media, truecolor};
+use crate::storage;
 
 /// Přípony místních souborů, které se smí předat jinému programu.
 const MEDIA: &[&str] = &[
@@ -127,7 +127,7 @@ pub fn playable(url: &Url) -> Result<OsString, String> {
     let path = match url.scheme() {
         "about" => {
             let data = sample(url.path()).ok_or("Taková ukázka není")?;
-            let dirs = directories::ProjectDirs::from("", "", "pavouk").ok_or("Neznámý domovský adresář")?;
+            let dirs = storage::dirs().ok_or("Neznámý domovský adresář")?;
             let path = dirs.cache_dir().join(url.path());
             std::fs::create_dir_all(dirs.cache_dir())
                 .and_then(|()| std::fs::write(&path, data))
@@ -160,9 +160,8 @@ pub fn sample(name: &str) -> Option<&'static [u8]> {
 /// Uloží stažený dokument tak, aby ho mohl číst jen vlastník: mohl by být za přihlášením. Smaže ho `play`.
 pub fn save(url: &Url, data: &[u8]) -> Result<OsString, String> {
     let write = || -> io::Result<PathBuf> {
-        let dirs = directories::ProjectDirs::from("", "", "pavouk")
-            .ok_or_else(|| io::Error::other("neznámý domovský adresář"))?;
-        remove_stale(dirs.cache_dir(), "pdf-");
+        let dirs = storage::dirs().ok_or_else(|| io::Error::other("neznámý domovský adresář"))?;
+        storage::remove_stale(dirs.cache_dir(), "pdf-");
         let dir = dirs.cache_dir().join(format!("pdf-{}", std::process::id()));
         DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
         let path = dir.join(file_name(url));

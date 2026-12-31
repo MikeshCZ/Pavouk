@@ -27,7 +27,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use url::Url;
 
 use crate::clipboard;
-use crate::cookies::{self, Cookies};
+use crate::cookies::Cookies;
 use crate::images::{self, Show, Sizes, Store};
 use crate::js;
 use crate::net::{self, Request, Response, escape};
@@ -36,6 +36,7 @@ use crate::player::{self, Playback, Window};
 use crate::reader::{self, Article};
 use crate::render::{Item, Layout, Line, Media, line_text, render, truecolor};
 use crate::settings::{Setting, Settings};
+use crate::storage;
 use crate::youtube;
 
 const TEXT_WIDTH: u16 = 100;
@@ -486,7 +487,7 @@ fn about(name: &str) -> Request {
 
 impl App {
     fn new(area: Rect, picker: Picker) -> Self {
-        let dirs = directories::ProjectDirs::from("", "", "pavouk");
+        let dirs = storage::dirs();
         let data = |name: &str| dirs.as_ref().map(|d| d.data_dir().join(name));
         let (bookmarks, bookmarks_warning) = Bookmarks::load(data("bookmarks.tsv"));
         let page = internal_page(about("home").url, &bookmarks).expect("domovská stránka existuje");
@@ -1978,7 +1979,7 @@ impl Bookmarks {
         let path = self.path.as_ref().ok_or_else(|| io::Error::other("neznámý domovský adresář"))?;
         // Rozhoduje to, co uživatel vidí v záhlaví.
         let add = !self.contains(url);
-        let _lock = cookies::lock(path)?;
+        let _lock = storage::lock(path)?;
         // Vadný soubor se nepřepisuje, ať se dá zachránit.
         let mut list = Self::read(path)?;
         list.retain(|(u, _)| u != url);
@@ -1986,7 +1987,7 @@ impl Bookmarks {
             list.push((url.to_string(), title.to_string()));
         }
         let text: String = list.iter().map(|(u, t)| format!("{u}\t{t}\n")).collect();
-        cookies::replace(path, text.as_bytes())?;
+        storage::replace(path, text.as_bytes())?;
         self.list = list;
         Ok(add)
     }

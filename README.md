@@ -267,6 +267,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/cookies.rs` | trvalé cookies |
 | `src/clipboard.rs` | kopírování do schránky |
 | `src/settings.rs` | trvalá nastavení z nabídky |
+| `src/storage.rs` | umístění souborů programu a jejich bezpečný zápis |
 | `tests/cli.rs` | testy programu z příkazové řádky |
 | `build.rs` | seznam licencí použitých knihoven pro `--license` |
 | `licenses/` | texty licencí, které knihovny samy nepřikládají |

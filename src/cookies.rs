@@ -3,12 +3,13 @@
 //! Ukládají se jen ty, kterým web nastavil platnost; ostatní mají podle normy skončit s programem.
 
 use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+
+use crate::storage;
 
 /// Cookies podle domény, cesty a jména.
 type Map = BTreeMap<String, Value>;
@@ -51,7 +52,7 @@ impl Cookies {
         if current == self.base {
             return Ok(());
         }
-        let _lock = lock(path)?;
+        let _lock = storage::lock(path)?;
         let mut disk = read(path)?.1;
         merge(&mut disk, &self.base, &current);
         write(path, &disk)?;
@@ -63,7 +64,7 @@ impl Cookies {
         agent.cookie_jar_lock().clear();
         self.base.clear();
         let Some(path) = &self.path else { return Ok(()) };
-        let _lock = lock(path)?;
+        let _lock = storage::lock(path)?;
         write(path, &Map::new())
     }
 }
@@ -98,30 +99,8 @@ fn read(path: &Path) -> io::Result<(String, Map)> {
     }
 }
 
-/// Zámek proti souběžnému zápisu; uvolní se zavřením souboru.
-pub fn lock(path: &Path) -> io::Result<File> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let file = private(&path.with_extension("lock"))?;
-    file.lock()?;
-    Ok(file)
-}
-
-/// Cookies fungují jako hesla, takže soubor smí číst jen vlastník.
-fn private(path: &Path) -> io::Result<File> {
-    OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)
-}
-
 fn write(path: &Path, cookies: &Map) -> io::Result<()> {
-    replace(path, &serde_json::to_vec(&cookies.values().collect::<Vec<_>>())?)
-}
-
-/// Nahradí celý soubor najednou, takže po pádu nezůstane napůl zapsaný.
-pub fn replace(path: &Path, data: &[u8]) -> io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    private(&tmp)?.write_all(data)?;
-    fs::rename(&tmp, path)
+    storage::replace(path, &serde_json::to_vec(&cookies.values().collect::<Vec<_>>())?)
 }
 
 #[cfg(test)]

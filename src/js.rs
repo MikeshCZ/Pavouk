@@ -19,6 +19,7 @@ use tungstenite::{Message, WebSocket};
 use url::Url;
 
 use crate::net::Response;
+use crate::storage;
 
 /// Po této době bez použití se Firefox ukončí, aby nezabíral paměť.
 const IDLE: Duration = Duration::from_secs(180);
@@ -155,11 +156,11 @@ struct Firefox {
 impl Firefox {
     fn start(cancel: &AtomicBool) -> Result<Self, String> {
         let fail = |e: std::io::Error| format!("Firefox se nepodařilo připravit: {e}");
-        let cache = directories::ProjectDirs::from("", "", "pavouk")
+        let cache = storage::dirs()
             .ok_or("Neznámý domovský adresář")?
             .cache_dir()
             .to_path_buf();
-        remove_stale(&cache, "firefox-");
+        storage::remove_stale(&cache, "firefox-");
         let profile = cache.join(format!("firefox-{}", std::process::id()));
         let downloads = profile.join("downloads");
         std::fs::create_dir_all(&downloads).map_err(fail)?;
@@ -349,45 +350,4 @@ fn firefox_program() -> PathBuf {
         }
     }
     PathBuf::from("firefox")
-}
-
-fn process_exists(pid: i32) -> bool {
-    // SAFETY: signál 0 nic neposílá, jen ověří, že proces existuje.
-    let sent = unsafe { libc::kill(pid, 0) } == 0;
-    // EPERM znamená, že proces běží, ale patří někomu jinému.
-    sent || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
-/// Smaže složky pojmenované číslem procesu, které zbyly po násilně ukončeném Pavoukovi.
-pub fn remove_stale(cache: &Path, prefix: &str) {
-    for entry in std::fs::read_dir(cache).into_iter().flatten().flatten() {
-        let name = entry.file_name();
-        let pid = name.to_str().and_then(|n| n.strip_prefix(prefix)).and_then(|p| p.parse::<i32>().ok());
-        if pid.is_some_and(|pid| !process_exists(pid)) {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn removes_only_stale_profiles() {
-        let mut child = Command::new("true").spawn().unwrap();
-        let dead = child.id();
-        child.wait().unwrap();
-
-        let cache = std::env::temp_dir().join(format!("pavouk-test-profiles-{}", std::process::id()));
-        let running = cache.join(format!("firefox-{}", std::process::id()));
-        let stale = cache.join(format!("firefox-{dead}"));
-        std::fs::create_dir_all(&running).unwrap();
-        std::fs::create_dir_all(&stale).unwrap();
-
-        remove_stale(&cache, "firefox-");
-        let result = (running.exists(), stale.exists());
-        std::fs::remove_dir_all(&cache).unwrap();
-        assert_eq!(result, (true, false));
-    }
 }

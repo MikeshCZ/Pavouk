@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use crate::cookies;
+use crate::storage;
 
 /// Hlavní nastavení programu. Každé má pár možností, označují se pořadím.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,11 +95,11 @@ impl Settings {
     /// Uloží jednu možnost. Mění čerstvě načtený soubor, takže změny jiných spuštěných Pavouků zachová.
     pub fn set(&mut self, setting: Setting, choice: usize) -> io::Result<()> {
         let path = self.path.as_ref().ok_or_else(|| io::Error::other("neznámý domovský adresář"))?;
-        let _lock = cookies::lock(path)?;
+        let _lock = storage::lock(path)?;
         // Vadný soubor se nepřepisuje, ať se dá zachránit.
         let mut saved = read(path)?;
         saved.insert(setting.key().into(), setting.choices()[choice].0.clone());
-        cookies::replace(path, &serde_json::to_vec_pretty(&saved)?)?;
+        storage::replace(path, &serde_json::to_vec_pretty(&saved)?)?;
         self.saved = saved;
         Ok(())
     }
