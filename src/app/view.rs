@@ -6,6 +6,7 @@ use url::Url;
 
 use super::App;
 use crate::bookmarks::Bookmarks;
+use crate::history::{History, Keep};
 use crate::images::{Show, Sizes, Store};
 use crate::page::Page;
 use crate::pages::internal_page;
@@ -58,10 +59,10 @@ impl View {
         self.relayout(self.look, images);
     }
 
-    /// Složí vnitřní stránku znovu v současném jazyce. Zůstane přibližně na stejném místě.
-    fn translate(&mut self, bookmarks: &Bookmarks, images: &Store) {
+    /// Složí vnitřní stránku znovu, protože se změnil jazyk nebo data. Zůstane přibližně na stejném místě.
+    pub(super) fn rebuild(&mut self, bookmarks: &Bookmarks, history: &History, images: &Store) {
         let url = &self.page.url;
-        let Some(page) = (url.scheme() == "about").then(|| internal_page(url.clone(), bookmarks)).flatten() else { return };
+        let Some(page) = (url.scheme() == "about").then(|| internal_page(url.clone(), bookmarks, history)).flatten() else { return };
         let (scroll, lines) = (self.scroll, self.layout.lines.len());
         *self = Self::new(page, self.look, images);
         self.scroll_to(scroll * self.layout.lines.len() / lines.max(1));
@@ -301,7 +302,8 @@ impl App {
             Setting::TextVideo => self.text_video.into(),
             Setting::Language => self.language,
             Setting::RestoreTabs => self.restore_tabs.into(),
-            Setting::DownloadDir => 0,
+            Setting::History => self.history.keep as usize,
+            Setting::ClearHistory | Setting::DownloadDir => 0,
         }
     }
 
@@ -313,7 +315,7 @@ impl App {
     /// Přepne na další, nebo předchozí možnost do ukončení programu. Trvale ji ukládá jen nabídka.
     pub(super) fn step(&mut self, setting: Setting, forward: bool) {
         let count = setting.count();
-        let step = if forward { 1 } else { count - 1 };
+        let step = if forward { 1 } else { count.saturating_sub(1) };
         match setting {
             Setting::Images => {
                 let next = |show: Show| Show::ALL[(show as usize + step) % count];
@@ -338,7 +340,9 @@ impl App {
                 self.restore_tabs = !self.restore_tabs;
                 self.keeps_tabs();
             }
-            Setting::DownloadDir => {}
+            // Kratší doba se projeví až při dalším spuštění, takže se dá přes nabídku bezpečně přejít.
+            Setting::History => self.history.keep = Keep::ALL[(self.history.keep as usize + step) % count],
+            Setting::ClearHistory | Setting::DownloadDir => {}
             Setting::Language => {
                 self.language = (self.language + step) % count;
                 texts::choose(self.language);
@@ -351,7 +355,7 @@ impl App {
     fn translate(&mut self) {
         self.replace_pictures();
         for view in self.tabs.views_mut() {
-            view.translate(&self.bookmarks, &self.images);
+            view.rebuild(&self.bookmarks, &self.history, &self.images);
         }
         // Do cizích stránek doplňuje Pavouk popisky až při rozvržení.
         self.images.version += 1;

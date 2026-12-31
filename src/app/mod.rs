@@ -7,6 +7,7 @@ mod media;
 mod navigate;
 mod outline;
 mod restore;
+mod suggest;
 mod tabs;
 #[cfg(test)]
 mod tests;
@@ -32,6 +33,7 @@ use self::view::{Look, View};
 use crate::bookmarks::Bookmarks;
 use crate::cookies::Cookies;
 use crate::download::Download;
+use crate::history::{History, Keep};
 use crate::images::{self, Show, Store};
 use crate::js;
 use crate::keys::Action;
@@ -60,6 +62,7 @@ struct App {
     rx: Receiver<(u64, Result<Response, String>)>,
     search: String,
     bookmarks: Bookmarks,
+    history: History,
     /// Rozběhnutá stahování. Zahozením programu se zruší.
     downloads: Vec<Download>,
     download_dir: Option<PathBuf>,
@@ -184,15 +187,17 @@ fn shares_memory(picker: &Picker) -> bool {
 impl App {
     fn new(area: Rect, picker: Picker, paths: Paths) -> Self {
         let (bookmarks, bookmarks_warning) = Bookmarks::load(paths.bookmarks);
-        let page = internal_page(about("home").url, &bookmarks).expect("domovská stránka existuje");
         let (tx, rx) = channel();
         let agent = net::agent();
         let (settings, settings_warning) = Settings::load(paths.settings);
+        let (history, history_warning) = History::load(paths.history, Keep::ALL[settings.get(Setting::History)]);
+        let page = internal_page(about("home").url, &bookmarks, &history).expect("domovská stránka existuje");
         let mut images = Store::new(picker, agent.clone());
         images.show = Show::ALL[settings.get(Setting::Images)];
         let on = |setting| settings.get(setting) == 1;
         let (cookies, cookies_warning) = Cookies::load(paths.cookies, &agent);
-        let message = [bookmarks_warning, cookies_warning, settings_warning].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
+        let warnings = [bookmarks_warning, history_warning, cookies_warning, settings_warning];
+        let message = warnings.into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
         let mut app = Self {
             agent,
             tabs: Tabs::new(Tab::new(View::new(page, Look { width: 80, reader_width: 80, reader: false, height: 1 }, &images))),
@@ -207,6 +212,7 @@ impl App {
             rx,
             search: String::new(),
             bookmarks,
+            history,
             downloads: Vec::new(),
             download_dir: settings.download_dir().or(paths.downloads.clone()),
             default_download_dir: paths.downloads,

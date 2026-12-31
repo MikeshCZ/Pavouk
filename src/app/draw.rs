@@ -9,9 +9,11 @@ use ratatui_image::sliced::{SignedPosition, SlicedImage};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::App;
-use super::input::{Mode, PromptKind};
+use super::input::{Mode, PromptKind, Question};
 use super::outline::Outline;
+use super::suggest::short_address;
 use super::tabs::Tab;
+use crate::history::Keep;
 use crate::images::Show;
 use crate::page::{Kind, clean};
 use crate::player::{self, Playback};
@@ -72,6 +74,7 @@ impl App {
             tint(frame.buffer_mut(), tabs, self.truecolor);
         }
         tint(frame.buffer_mut(), outline, self.truecolor);
+        self.draw_suggestions(frame.buffer_mut(), outline);
         if let Mode::Select { field, index } = self.mode {
             self.draw_select(frame.buffer_mut(), field, index);
         }
@@ -81,8 +84,8 @@ impl App {
         if let Some(outline) = self.outline() {
             self.draw_outline(frame.buffer_mut(), &outline);
         }
-        if let Mode::Quit { yes } = self.mode {
-            self.draw_quit(frame.buffer_mut(), yes);
+        if let Mode::Ask { question, yes } = self.mode {
+            self.draw_question(frame.buffer_mut(), question, yes);
         }
         if let Some(Playback { kind, window: Some(window), .. }) = self.playback {
             self.draw_window(frame.buffer_mut(), window.area, kind);
@@ -166,7 +169,10 @@ impl App {
             _ => false,
         };
         let scroll = self.tabs.view().scroll;
-        let bottom = scroll + self.area.height as usize;
+        // Obrázek by překryl i návrhy adres, tak končí nad nimi.
+        let suggestions = self.suggestions_area().height;
+        let height = self.area.height - if suggestions > 0 { suggestions + 1 } else { 0 };
+        let bottom = scroll + height as usize;
         for p in &self.tabs.view().layout.pictures {
             let x = left.saturating_add(p.col as u16);
             if p.line >= bottom || p.line + p.rows <= scroll || x >= self.area.right() {
@@ -183,7 +189,7 @@ impl App {
             let ready = if show { self.images.protocol(&p.url, (p.cols as u16, p.rows as u16)) } else { None };
             match ready {
                 Some(ready) => {
-                    let area = Rect::new(x, self.area.y, self.area.right() - x, self.area.height);
+                    let area = Rect::new(x, self.area.y, self.area.right() - x, height);
                     let position = SignedPosition { x: 0, y: (p.line as i64 - scroll as i64) as i16 };
                     SlicedImage::new(ready, position).render(area, buf);
                 }
@@ -226,6 +232,41 @@ impl App {
         if room >= 8 {
             let url = shorten(page.url.as_str(), room);
             draw_label(buf, area.right() - url.width() as u16 - 4, area.y, &url, Style::default(), TOP);
+        }
+    }
+
+    /// Návrhy k rozepsané adrese, od stránky je dělí čára.
+    fn draw_suggestions(&self, buf: &mut Buffer, outline: Rect) {
+        let (suggestions, selected) = self.suggestions();
+        let area = self.suggestions_area();
+        if suggestions.is_empty() {
+            return;
+        }
+        let texts = &t().suggest;
+        let whole = Rect { y: area.y - 1, height: area.height + 2, ..outline };
+        let top = Rect { height: 1, ..whole };
+        Clear.render(Rect { height: area.height + 1, ..Rect { y: top.y, ..area } }, buf);
+        buf.set_string(top.x, top.y, format!("├{}┤", "─".repeat(area.width as usize)), FRAME);
+        let end = draw_label(buf, top.x + 2, top.y, texts.title, Style::new().add_modifier(Modifier::BOLD), TOP);
+        let keys = top.right().saturating_sub(texts.keys.width() as u16 + 4);
+        if keys > end {
+            draw_label(buf, keys, top.y, texts.keys, Style::new().fg(Color::DarkGray), TOP);
+        }
+        tint(buf, whole, self.truecolor);
+        let room = area.width.saturating_sub(4) as usize;
+        for (y, (i, page)) in (area.y..).zip(suggestions.iter().enumerate()) {
+            let star = if page.bookmark { "★" } else { " " };
+            let address = clean(short_address(&page.url));
+            let title = if page.title.is_empty() { &address } else { &page.title };
+            let x = buf.set_stringn(area.x + 1, y, format!("{star} {}", shorten(title, room * 3 / 5)), room, Style::default()).0;
+            let left = (area.right() - 1).saturating_sub(x + 3) as usize;
+            if !page.title.is_empty() && left >= 8 {
+                let address = shorten(&address, left);
+                buf.set_string(area.right() - 1 - address.width() as u16, y, address, Style::new().fg(Color::Blue));
+            }
+            if selected == Some(i) {
+                buf.set_style(Rect { y, height: 1, ..area }, Style::new().fg(Color::Reset).add_modifier(Modifier::REVERSED));
+            }
         }
     }
 
@@ -275,11 +316,15 @@ impl App {
         let max = lines.saturating_sub(self.tabs.view().look.height);
         let percent = (self.tabs.view().scroll * 100).checked_div(max);
         let position = percent.map_or_else(|| t().screen.whole_page.to_string(), |p| (t().screen.percent)(&p));
-        let start = area.right() - position.width() as u16 - 4;
         let dim = Style::new().fg(Color::DarkGray);
-        draw_label(buf, start, area.y, &position, dim, BOTTOM);
+        // Seznam zkratek dostane na chvíli celý řádek, jinak by se do běžného terminálu nevešel.
+        let whole = matches!(self.mode, Mode::Prefix(_));
+        let start = if whole { area.right() - 2 } else { area.right() - position.width() as u16 - 4 };
+        if !whole {
+            draw_label(buf, start, area.y, &position, dim, BOTTOM);
+        }
         // V úzkém okně by na zprávy nezbylo místo.
-        let progress = self.download_progress().map(|text| (start.saturating_sub(text.width() as u16 + 2), text));
+        let progress = self.download_progress().filter(|_| !whole).map(|text| (start.saturating_sub(text.width() as u16 + 2), text));
         let start = match progress.filter(|(x, _)| *x >= area.x + 16) {
             Some((x, text)) => {
                 draw_label(buf, x, area.y, &text, Style::new().fg(Color::Cyan), BOTTOM);
@@ -358,42 +403,54 @@ impl App {
         }
     }
 
-    /// Dotaz, jestli skončit s více otevřenými panely nebo rozběhnutým stahováním.
-    /// Vrací okno a řádky textu nad odpověďmi.
-    fn quit_window(&self) -> (Rect, Vec<String>) {
+    /// Co se před ukončením ztratí: více otevřených panelů a rozběhnuté stahování.
+    fn lost_by_quitting(&self) -> Vec<String> {
         let texts = &t().quit;
         let tabs = (self.tabs.len() > 1 && self.session.is_none()).then(|| (texts.tabs)(&self.tabs.len()));
         let downloads = (!self.downloads.is_empty()).then(|| (texts.downloads)(&self.downloads.len()));
-        let lines: Vec<String> = tabs.into_iter().chain(downloads).chain([texts.question.into(), String::new()]).collect();
+        tabs.into_iter().chain(downloads).collect()
+    }
+
+    /// Okno s otázkou a řádky textu nad odpověďmi.
+    fn question_window(&self, question: Question) -> (Rect, Vec<String>) {
+        let (mut lines, text) = match question {
+            Question::Quit => (self.lost_by_quitting(), t().quit.question),
+            Question::ClearHistory => (Vec::new(), t().history.clear_question),
+        };
+        lines.extend([text.into(), String::new()]);
         // Vychází z celého terminálu, ať se odpovědi vejdou i do nízkého okna, kde na stránku zbývá jediný řádek.
         let full = Rect::new(0, 0, self.area.right() + 1, self.area.bottom() + 1);
-        let widest = lines.iter().map(|l| l.width()).max().unwrap_or(0).max(texts.keys.width() + 2);
+        let widest = lines.iter().map(|l| l.width()).max().unwrap_or(0).max(t().question.keys.width() + 2);
         let (w, h) = ((widest as u16 + 6).min(full.width), (lines.len() as u16 + 3).min(full.height));
         let area = Rect::new(full.x + (full.width - w) / 2, full.y + (full.height - h) / 2, w, h);
         // Kde není místo, stačí samotná otázka.
         let fits = h as usize >= lines.len() + 3;
-        (area, if fits { lines } else { vec![texts.question.into()] })
+        (area, if fits { lines } else { vec![text.into()] })
     }
 
     /// Místa odpovědí Ano a Ne.
-    pub(super) fn quit_answers(&self) -> [Rect; 2] {
-        let inner = self.quit_window().0.inner(Margin::new(2, 1));
+    pub(super) fn answers(&self, question: Question) -> [Rect; 2] {
+        let inner = self.question_window(question).0.inner(Margin::new(2, 1));
         let width = |answer: &str| answer.width() as u16 + 2;
-        let (yes, no) = (width(t().quit.yes), width(t().quit.no));
+        let (yes, no) = (width(t().question.yes), width(t().question.no));
         let row = |x, width| Rect::new(x, inner.bottom().saturating_sub(1), width, 1).intersection(inner);
         [row(inner.x, yes), row(inner.x + yes + 2, no)]
     }
 
-    fn draw_quit(&self, buf: &mut Buffer, yes: bool) {
-        let texts = &t().quit;
-        let (area, lines) = self.quit_window();
-        self.draw_box(buf, area, texts.title, texts.keys);
+    fn draw_question(&self, buf: &mut Buffer, question: Question, yes: bool) {
+        let texts = &t().question;
+        let title = match question {
+            Question::Quit => t().quit.title,
+            Question::ClearHistory => t().settings.clear_history,
+        };
+        let (area, lines) = self.question_window(question);
+        self.draw_box(buf, area, title, texts.keys);
         let inner = area.inner(Margin::new(2, 1));
         let room = inner.width as usize;
         for (y, line) in (inner.y..).zip(lines) {
             buf.set_stringn(inner.x, y, shorten(&line, room), room, Style::default());
         }
-        for ((answer, selected), place) in [(texts.yes, yes), (texts.no, !yes)].into_iter().zip(self.quit_answers()) {
+        for ((answer, selected), place) in [(texts.yes, yes), (texts.no, !yes)].into_iter().zip(self.answers(question)) {
             let style = if selected { Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD) } else { Style::default() };
             buf.set_stringn(place.x, place.y, format!(" {answer} "), place.width as usize, style);
         }
@@ -466,6 +523,7 @@ impl App {
             let value = match setting {
                 // Z dlouhé cesty je důležitější konec.
                 Setting::DownloadDir => shorten_start(&clean(&self.download_dir_text()), room.saturating_sub(widest + 3)),
+                Setting::ClearHistory => (texts.history_entries)(&self.history.visits().len()),
                 _ => setting.value(self.choice(setting)).to_string(),
             };
             let text = format!("{label}{}   {value}", " ".repeat(widest - label.width()));
@@ -492,6 +550,13 @@ impl App {
                 Setting::Wide => texts.wide_hint.into(),
                 Setting::Reader => texts.reader_hint.into(),
                 Setting::RestoreTabs => texts.restore_tabs_hint.into(),
+                Setting::History => match self.history.keep {
+                    Keep::Year | Keep::Month => texts.history_limited,
+                    Keep::Off => texts.history_off,
+                    Keep::Forever => texts.history_forever,
+                }
+                .into(),
+                Setting::ClearHistory => texts.clear_history_hint.into(),
                 Setting::DownloadDir => texts.download_dir_hint.into(),
                 Setting::Language => texts.language_hint.into(),
                 Setting::TextVideo if self.text_only() => (texts.video_only_text)(&output),

@@ -23,6 +23,7 @@ pub struct Paths {
     pub downloads: Option<PathBuf>,
     /// Otevřené panely.
     pub session: Option<PathBuf>,
+    pub history: Option<PathBuf>,
 }
 
 impl Paths {
@@ -34,6 +35,7 @@ impl Paths {
             settings: Some(dirs.config_dir().join("settings.json")),
             downloads: downloads(),
             session: Some(dirs.data_dir().join("session.json")),
+            history: Some(dirs.data_dir().join("history.tsv")),
         }
     }
 }

@@ -55,6 +55,7 @@ pub enum Action {
     // Ostatní.
     ToggleBookmark,
     Bookmarks,
+    History,
     Images,
     Wide,
     Reader,
@@ -139,6 +140,7 @@ pub const BINDINGS: &[(&str, Action)] = &[
     ("X", Action::ReopenTab),
     ("b", Action::ToggleBookmark),
     ("B", Action::Bookmarks),
+    ("gi", Action::History),
     ("zi", Action::Images),
     ("zw", Action::Wide),
     ("zr", Action::Reader),

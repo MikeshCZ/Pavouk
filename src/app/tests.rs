@@ -36,7 +36,7 @@ impl Drop for Tester {
 
 fn start(dir: &Path) -> App {
     let file = |name: &str| Some(dir.join(name));
-    let paths = Paths { bookmarks: file("bookmarks.tsv"), cookies: file("cookies.json"), settings: file("settings.json"), downloads: file("stazene"), session: file("session.json") };
+    let paths = Paths { bookmarks: file("bookmarks.tsv"), cookies: file("cookies.json"), settings: file("settings.json"), downloads: file("stazene"), session: file("session.json"), history: file("history.tsv") };
     App::new(Rect::new(1, 1, WIDTH - 2, HEIGHT - 2), Picker::halfblocks(), paths)
 }
 
@@ -465,10 +465,10 @@ fn switches_language() {
 
     // Vejde se i text, který je v angličtině delší.
     t.press("S");
-    for _ in 0..7 {
+    for _ in 0..Setting::ALL.len() {
         let screen = t.screen();
         // Cesta ke složce se vejít nemusí.
-        assert!(!screen.lines().skip(6).take(13).any(|l| l.contains('…') && !l.contains("Download to")), "{screen}");
+        assert!(!screen.lines().skip(5).take(15).any(|l| l.contains('…') && !l.contains("Download to")), "{screen}");
         t.press("j");
     }
     t.key(KeyCode::Left, KeyModifiers::NONE);
@@ -755,7 +755,7 @@ fn running_download_can_be_cancelled() {
         std::thread::sleep(Duration::from_millis(1));
     }
     t.press("g");
-    assert!(t.screen().contains("g:  c zrušit stahování  g nahoru"), "{}", t.screen());
+    assert!(t.screen().contains("g:  c zrušit stahování  g ↑  h domů"), "{}", t.screen());
     t.press("c");
     assert_eq!((t.message(), t.app.downloads.len()), ("Stahování b.zip zrušeno", 1));
     assert_eq!(t.downloaded("stazene"), ["a.zip", "a.zip.part"]);
@@ -789,13 +789,13 @@ fn changes_download_folder() {
     let (url, _) = serve("200 OK\r\nContent-Length: 5", b"obsah");
     let mut t = Tester::with_page("download-folder", &format!("<title>A</title><a href='{url}a.zip'>zip</a>"));
     let default = t.dir.join("stazene");
-    t.press("Sjjjjj");
+    t.press("Sjjjjjjj");
     let screen = t.screen();
     assert!(screen.contains("Stahovat do") && screen.contains("/stazene ") && screen.contains("Enter změní složku"), "{screen}");
     // Šipky tu nemají co přepínat. Esc psaní zruší a zůstane v nabídce.
     t.key(KeyCode::Right, KeyModifiers::NONE);
     t.press("\nx\x1b");
-    assert_eq!(t.app.settings_index(), Some(5));
+    assert_eq!(t.app.settings_index(), Some(7));
     assert_eq!(t.app.download_dir.as_ref(), Some(&default));
 
     let write = |t: &mut Tester, text: &str| {
@@ -818,7 +818,7 @@ fn changes_download_folder() {
     t.press("\x1b\tgd");
     t.finish_downloads();
     assert_eq!((t.downloaded("jiná složka"), t.downloaded("stazene")), (vec!["a.zip".to_string()], vec![]));
-    t.press("Sjjjjj");
+    t.press("Sjjjjjjj");
     write(&mut t, "");
     assert_eq!((t.message(), t.app.download_dir.as_ref()), ("", Some(&default)));
     assert_eq!(start(&t.dir).download_dir, Some(default));
@@ -1063,4 +1063,162 @@ fn quit_question_takes_mouse() {
     t.press("q");
     click(&mut t, "Ano");
     assert!(t.app.quit);
+}
+
+/// Otevře v panelu soubor `name` se stránkou, která se jmenuje `title`.
+fn visit(t: &mut Tester, name: &str, title: &str) {
+    t.write(name, &format!("<title>{title}</title><p>text</p>"));
+    let url = t.url(name);
+    t.press(&format!("o{url}\n"));
+    t.wait();
+    assert_eq!(t.title(), title);
+}
+
+#[test]
+fn remembers_visited_pages() {
+    let mut t = Tester::new("history");
+    t.press("gi");
+    assert_eq!(t.title(), "Historie");
+    assert!(t.screen().contains("Zatím tu nic není."));
+    visit(&mut t, "a.html", "První");
+    visit(&mut t, "b.html", "Druhá");
+    // Znovu načtená, vnitřní ani chybějící stránka do historie nepřibudou, stránka na pozadí ano.
+    t.press("r");
+    t.wait();
+    t.press("?gh");
+    let missing = t.url("neni.html");
+    t.press(&format!("o{missing}\n"));
+    t.wait();
+    t.write("c.html", "<title>Třetí</title>");
+    let c = Request::get(t.url("c.html"));
+    t.app.open_tab(c, true);
+    t.wait();
+    let titles = |t: &Tester| t.app.history.visits().iter().map(|v| v.title.clone()).collect::<Vec<_>>();
+    assert_eq!(titles(&t), ["První", "Druhá", "Třetí"]);
+
+    // Přežije ukončení a obnovený panel se nepočítá jako nová návštěva.
+    restore_tabs(&mut t);
+    t.restart(None);
+    t.wait();
+    assert_eq!(titles(&t).len(), 3);
+    t.press("gi");
+    let screen = t.screen();
+    // Na liště panelů je Třetí taky.
+    let line = |text: &str| screen.lines().collect::<Vec<_>>().iter().rposition(|l| l.contains(text)).unwrap_or_else(|| panic!("{text}: {screen}"));
+    assert!(line("Dnes") < line("Třetí") && line("Třetí") < line("Druhá") && line("Druhá") < line("První"), "{screen}");
+    t.press("\t\t\n");
+    t.wait();
+    assert_eq!(t.title(), "Druhá");
+}
+
+#[test]
+fn history_can_be_limited_and_cleared() {
+    let mut t = Tester::new("history-settings");
+    visit(&mut t, "a.html", "První");
+    t.press("giS");
+    let row = |t: &mut Tester, text: &str| {
+        let screen = t.screen();
+        assert!(screen.contains(text), "{text}: {screen}");
+    };
+    t.press("jjjjj");
+    row(&mut t, "Historie            rok ");
+    row(&mut t, "Starší záznamy se smažou");
+    t.press("\n");
+    row(&mut t, "Historie            měsíc ");
+    t.press("\n");
+    row(&mut t, "Historie            vypnutá ");
+    assert_eq!(start(&t.dir).history.keep, crate::history::Keep::Off);
+    t.press("\x1b");
+    visit(&mut t, "b.html", "Druhá");
+    assert_eq!(t.app.history.visits().len(), 1);
+    t.press("gi");
+    row(&mut t, "Ukládání historie je vypnuté");
+    row(&mut t, "První");
+
+    // Smazání se ptá, předem je vybrané Ne a obě odpovědi se vrátí do nabídky.
+    t.press("Sjjjjjj");
+    row(&mut t, "Smazat historii     záznamů: 1 ");
+    for keys in ["\n", "\x1b", "n"] {
+        t.press("\n");
+        row(&mut t, "Opravdu smazat celou historii?");
+        t.press(keys);
+        assert_eq!((t.app.settings_index(), t.app.history.visits().len()), (Some(6), 1), "{keys:?}");
+        assert!(!t.screen().contains("Opravdu"));
+    }
+    t.key(KeyCode::Right, KeyModifiers::NONE);
+    assert!(!t.screen().contains("Opravdu"));
+    // Myší stačí kliknout na řádek a na odpověď.
+    click(&mut t, "Smazat historii");
+    click(&mut t, "Ano");
+    assert_eq!((t.app.settings_index(), t.message()), (Some(6), "Historie smazána"));
+    assert!(t.app.history.visits().is_empty() && !t.dir.join("history.tsv").exists());
+    t.press("\x1b");
+    let screen = t.screen();
+    assert!(screen.contains("Zatím tu nic není.") && !screen.contains("První"), "otevřená stránka s historií se změní hned: {screen}");
+}
+
+#[test]
+fn address_suggests_known_pages() {
+    let mut t = Tester::new("suggest");
+    visit(&mut t, "a.html", "Zvíře křižák");
+    t.press("b");
+    visit(&mut t, "b.html", "Zvíře běžník");
+    visit(&mut t, "c.html", "Čolek");
+    let (a, b) = (t.url("a.html"), t.url("b.html"));
+    let text = |t: &Tester| match &t.app.mode {
+        super::Mode::Prompt(p) => p.text.iter().collect::<String>(),
+        _ => String::new(),
+    };
+    // Jediné písmeno je málo.
+    t.press("oz");
+    assert!(!t.screen().contains("Záložky a historie"));
+    t.press("vire");
+    let screen = t.screen();
+    let lines: Vec<&str> = screen.lines().collect();
+    assert!(lines[20].contains("┐Záložky a historie┌") && lines[20].starts_with('├') && lines[20].ends_with('┤'), "{screen}");
+    assert!(lines[21].contains("★ Zvíře křižák") && lines[22].contains("  Zvíře běžník") && lines[23].contains("hledání: zvire"), "{screen}");
+
+    // Výběr doplní adresu a za posledním návrhem se vrátí napsaný text.
+    t.press("\t");
+    assert_eq!(text(&t), a.as_str());
+    t.key(KeyCode::Down, KeyModifiers::NONE);
+    assert_eq!(text(&t), b.as_str());
+    t.press("\t");
+    assert_eq!(text(&t), "zvire");
+    t.key(KeyCode::Up, KeyModifiers::NONE);
+    assert_eq!(text(&t), b.as_str());
+    t.press("\n");
+    t.wait();
+    assert_eq!(t.title(), "Zvíře běžník");
+
+    // Hledá se bez diakritiky a vybraný návrh jde upravit.
+    t.press(":KRIZ\t");
+    t.key(KeyCode::Backspace, KeyModifiers::NONE);
+    assert_eq!(text(&t), a.as_str().strip_suffix('l').unwrap());
+    t.press("l\n");
+    t.wait();
+    assert_eq!(t.title(), "Zvíře křižák");
+    // Bez výběru platí to, co je napsané.
+    t.press("oabout:help\n");
+    assert_eq!(t.title(), "Nápověda");
+
+    // Klikat jde i do nového panelu, vložený text hledá taky.
+    t.press("O");
+    t.app.event(Event::Paste("čolek".into()));
+    click(&mut t, "Záložky a historie");
+    assert_eq!(t.app.tabs.len(), 1);
+    click(&mut t, "Čolek");
+    t.wait();
+    assert_eq!((t.title(), t.app.tabs.len()), ("Čolek", 2));
+
+    // V jiných řádcích se nenapovídá a nízké okno návrhy zkrátí.
+    t.press("/zvire");
+    assert!(!t.screen().contains("Záložky a historie"));
+    t.press("\x1bozvire");
+    for height in 3..9 {
+        let mut terminal = Terminal::new(TestBackend::new(20, height)).unwrap();
+        terminal.draw(|f| t.app.draw(f)).unwrap();
+        t.press("\t");
+        terminal.draw(|f| t.app.draw(f)).unwrap();
+    }
 }

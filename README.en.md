@@ -39,7 +39,8 @@ Click an image to enlarge it.
 
 ## Features
 
-- tabs, history, bookmarks and search on the page, which does not mind missing accents
+- tabs, bookmarks and search on the page, which does not mind missing accents
+- persistent history and an address bar that suggests pages from it and from bookmarks
 - page outline for jumping to a heading
 - optional restoring of tabs on the next start
 - forms and persistent cookies
@@ -162,7 +163,7 @@ The same overview is shown in the program with `?` or `F1`. The shortcuts are ba
 
 | Key | Action |
 | --- | --- |
-| `o`, `:`, `Ctrl+L` | enter an address or a search term for DuckDuckGo |
+| `o`, `:`, `Ctrl+L` | enter an address or a search term for DuckDuckGo; suggests bookmarks and history |
 | `e` | edit the current address |
 | `Tab` / `Shift+Tab` | next / previous link or field |
 | `Enter`, click | open a link, edit a field, press a button, play audio or video |
@@ -196,6 +197,7 @@ The same overview is shown in the program with `?` or `F1`. The shortcuts are ba
 | Key | Action |
 | --- | --- |
 | `b` / `B` | add or remove a bookmark / list of bookmarks |
+| `gi` | history of visited pages |
 | `zi` | images on, made of characters, or off |
 | `zw` | change the text width |
 | `S` | settings |
@@ -218,6 +220,8 @@ The `S` key opens a menu with the main settings. Pick a row with the arrows, cha
 | Reader mode | off | on | `zr` |
 | Video in terminal | automatic | made of characters | |
 | Restore tabs | off | on | |
+| History | one year | one month, off, no limit | |
+| Delete history | | | |
 | Download to | the system folder for downloads | any folder | |
 | Language | same as system | Čeština, English | |
 
@@ -230,6 +234,14 @@ If a video does not show or the picture is broken, set **Video in terminal** to 
 The language also applies to `--help`, error messages and this README. “Same as system” follows the `LC_ALL`, `LC_MESSAGES` and `LANG` variables, and the system settings on macOS when they name no language. On a Czech system it means Czech, on any other English. Websites that come in several languages are asked for the same one; only pages loaded with `J` follow the language of Firefox.
 
 With **Restore tabs** on, starting without an address brings back the tabs that were open last time. Pavouk remembers their addresses and roughly where you were on the page, but not the back and forward history. Only the tab on the screen loads right away, the others when you switch to them. Tabs are also saved while Pavouk runs, so they come back even after you close the terminal. If you start Pavouk with an address, it opens only that and keeps the saved tabs for the next time. Likewise, a second Pavouk running next to the first one starts with the home page and does not save its tabs. Turning the setting off deletes the saved tabs when you quit.
+
+### History and suggestions
+
+`gi` opens the history of visited pages, grouped by day with the newest first. It is an ordinary page, so `/` searches it, the `go` outline jumps between days and entries can be opened in a new tab too. One page holds a thousand entries, a link at the end leads to older ones. A page opened several times in one day is listed only once.
+
+Pavouk saves the address, title and time of every page it loads. The exceptions are internal pages, results of submitted forms and tabs restored on start. The **History** row in the settings decides how long the entries are kept. Older ones are deleted on the next start. With history off, nothing new is saved, but the existing entries stay until you delete them with the **Delete history** row, which asks first.
+
+From the second character on, the address bar shows up to six matching bookmarks and pages from the history. Parts of words from the title or address are enough, in any order and without accents. Bookmarks and pages opened often and recently come first. Pick a suggestion with the arrows, `Tab` or a click; you can still edit it before you confirm it. Until you pick one, `Enter` opens exactly what you typed.
 
 ### Audio, video and PDF
 
@@ -253,7 +265,7 @@ To change the folder, use the **Download to** row in the settings. Enter a full 
 
 | | Linux | macOS |
 | --- | --- | --- |
-| Bookmarks, cookies and tabs to restore | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` |
+| Bookmarks, history, cookies and tabs to restore | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` |
 | Settings | `~/.config/pavouk/settings.json` | `~/Library/Application Support/pavouk/settings.json` |
 | Temporary Firefox profile, downloaded PDFs and samples | `~/.cache/pavouk` | `~/Library/Caches/pavouk` |
 

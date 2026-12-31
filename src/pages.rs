@@ -4,6 +4,7 @@ use pulldown_cmark::{Options, Parser};
 use url::Url;
 
 use crate::bookmarks::Bookmarks;
+use crate::history::History;
 use crate::keys::{self, Action};
 use crate::net::{Request, Response};
 use crate::page::Page;
@@ -85,7 +86,7 @@ fn readme() -> String {
     html
 }
 
-pub fn internal_page(url: Url, bookmarks: &Bookmarks) -> Option<Page> {
+pub fn internal_page(url: Url, bookmarks: &Bookmarks, history: &History) -> Option<Page> {
     let texts = &t().pages;
     let html = match url.path() {
         "home" => format!(
@@ -102,6 +103,7 @@ pub fn internal_page(url: Url, bookmarks: &Bookmarks) -> Option<Page> {
             bookmarks.html()
         ),
         "bookmarks" => format!("<title>{title}</title><fieldset><legend>{title}</legend>{}</fieldset>", bookmarks.html(), title = texts.bookmarks),
+        "history" => history.html(url.query()),
         name => static_page(name)?,
     };
     Some(Page::new(Request::get(url.clone()), Response { url, status: 200, html, pdf: None }))
@@ -155,6 +157,7 @@ pub fn escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::Keep;
     use crate::player;
     use crate::render::{Item, line_text, render};
     use crate::settings::Setting;
@@ -203,7 +206,7 @@ mod tests {
     #[test]
     fn home_shows_version_on_the_right() {
         in_all_languages(|| {
-            let page = internal_page(about("home").url, &Bookmarks::load(None).0).unwrap();
+            let page = internal_page(about("home").url, &Bookmarks::load(None).0, &History::load(None, Keep::Off).0).unwrap();
             let version = concat!("v", env!("CARGO_PKG_VERSION"));
             let layout = render(&page, 60, None, true, None);
             let line = layout.lines.iter().find(|l| line_text(l).starts_with("Pavouk")).unwrap();
@@ -220,7 +223,7 @@ mod tests {
     #[test]
     fn readme_is_self_contained() {
         in_all_languages(|| {
-            let page = internal_page(about("readme").url, &Bookmarks::load(None).0).unwrap();
+            let page = internal_page(about("readme").url, &Bookmarks::load(None).0, &History::load(None, Keep::Off).0).unwrap();
             let layout = render(&page, 100, None, true, None);
             let text: Vec<_> = layout.lines.iter().map(line_text).collect();
             assert!(text.iter().any(|l| l.starts_with("├─") && l.contains('┼')), "tabulky se nepřevedly");
@@ -240,7 +243,7 @@ mod tests {
     fn style_page_offers_existing_samples() {
         in_all_languages(|| {
             // Ukázková stránka odkazuje jen na ukázky, které opravdu existují.
-            let page = internal_page(about("style").url, &Bookmarks::load(None).0).unwrap();
+            let page = internal_page(about("style").url, &Bookmarks::load(None).0, &History::load(None, Keep::Off).0).unwrap();
             let items = render(&page, 80, None, true, None).items;
             let samples: Vec<_> = items.iter().filter_map(|i| if let Item::Media { src, .. } = i { Some(src) } else { None }).collect();
             let (internal, web): (Vec<_>, Vec<_>) = samples.into_iter().partition(|s| s.starts_with("about:"));

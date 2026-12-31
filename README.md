@@ -37,7 +37,8 @@ Kliknutím se obrázek zvětší.
 
 ## Funkce
 
-- panely, historie, záložky a hledání na stránce, kterému nevadí chybějící háčky a čárky
+- panely, záložky a hledání na stránce, kterému nevadí chybějící háčky a čárky
+- trvalá historie a adresní řádek, který z ní a ze záložek napovídá
 - osnova stránky pro rychlý skok na nadpis
 - volitelné obnovení panelů po dalším spuštění
 - formuláře a trvalé cookies
@@ -160,7 +161,7 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vyc
 
 | Klávesa | Akce |
 | --- | --- |
-| `o`, `:`, `Ctrl+L` | zadat adresu nebo výraz, který se vyhledá přes DuckDuckGo |
+| `o`, `:`, `Ctrl+L` | zadat adresu nebo výraz, který se vyhledá přes DuckDuckGo; napovídá ze záložek a historie |
 | `e` | upravit současnou adresu |
 | `Tab` / `Shift+Tab` | další / předchozí odkaz nebo pole |
 | `Enter`, kliknutí | otevřít odkaz, upravit pole, stisknout tlačítko, přehrát zvuk nebo video |
@@ -194,6 +195,7 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vyc
 | Klávesa | Akce |
 | --- | --- |
 | `b` / `B` | přidat či odebrat záložku / seznam záložek |
+| `gi` | historie navštívených stránek |
 | `zi` | obrázky zapnuté, složené ze znaků, nebo vypnuté |
 | `zw` | přepnout šířku textu |
 | `S` | nastavení |
@@ -216,6 +218,8 @@ Klávesa `S` otevře nabídku hlavních nastavení. Šipkami vybereš řádek, `
 | Režim čtení | vypnutý | zapnutý | `zr` |
 | Video v terminálu | automaticky | jen ze znaků | |
 | Obnovit panely | vypnuté | zapnuté | |
+| Historie | rok | měsíc, vypnutá, bez omezení | |
+| Smazat historii | | | |
 | Stahovat do | složka systému pro stažené soubory | libovolná složka | |
 | Jazyk / Language | podle systému | Čeština, English | |
 
@@ -228,6 +232,14 @@ Když se video nezobrazí nebo je obraz rozbitý, přepni **Video v terminálu**
 Jazyk platí i pro `--help`, chybové hlášky a tohle README. „Podle systému“ se řídí proměnnými `LC_ALL`, `LC_MESSAGES` a `LANG`, a když v nich na macOS žádný jazyk není, nastavením systému. V českém systému to znamená češtinu, v každém jiném angličtinu. O stejný jazyk si Pavouk řekne i webům, které jich nabízejí víc; jen stránky načtené přes `J` se řídí jazykem Firefoxu.
 
 Se zapnutým **Obnovit panely** se po spuštění bez adresy vrátí panely, které zůstaly otevřené minule. Pamatuje se jejich adresa a přibližné místo na stránce, historie zpět a vpřed ne. Hned se načte jen panel na obrazovce, ostatní až po přepnutí na ně. Panely se ukládají i za běhu, takže se vrátí i po zavření terminálu. Když Pavouka spustíš s adresou, otevře jen ji a uložené panely nechá na příště. Stejně tak druhý Pavouk spuštěný vedle prvního začne s domovskou stránkou a svoje panely neuloží. Vypnutím se uložené panely při ukončení smažou.
+
+### Historie a napovídání
+
+Klávesy `gi` otevřou historii navštívených stránek po dnech od nejnovější. Je to běžná stránka, takže se v ní hledá klávesou `/`, mezi dny se skáče přes osnovu `go` a záznam jde otevřít i v novém panelu. Na jednu se vejde tisíc záznamů, ke starším vede odkaz na konci. Stránka otevřená víckrát za den je v seznamu jen jednou.
+
+Ukládá se adresa, název a čas, u každé stránky, která se načte. Výjimkou jsou vnitřní stránky, výsledky odeslaných formulářů a panely obnovené po spuštění. Jak dlouho záznamy zůstanou, určuje v nastavení řádek **Historie**. Starší se smažou při dalším spuštění. S vypnutou historií se nic nového neuloží, dosavadní záznamy ale zůstanou, dokud je nesmažeš řádkem **Smazat historii**. Ten se před smazáním zeptá.
+
+Od druhého napsaného znaku ukazuje adresní řádek nejvýš šest odpovídajících záložek a stránek z historie. Stačí kousky slov z názvu i adresy v libovolném pořadí a bez diakritiky. Nahoře jsou záložky a stránky otevírané často a nedávno. Návrh vybereš šipkami, klávesou `Tab` nebo kliknutím, a než ho potvrdíš, jde ještě upravit. Dokud žádný nevybereš, `Enter` otevře přesně to, co je napsané.
 
 ### Zvuk, video a PDF
 
@@ -251,7 +263,7 @@ Složku změníš v nastavení na řádku **Stahovat do**. Zadává se celou ces
 
 | | Linux | macOS |
 | --- | --- | --- |
-| Záložky, cookies a panely k obnovení | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` |
+| Záložky, historie, cookies a panely k obnovení | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` |
 | Nastavení | `~/.config/pavouk/settings.json` | `~/Library/Application Support/pavouk/settings.json` |
 | Dočasný profil Firefoxu, stažená PDF a ukázky | `~/.cache/pavouk` | `~/Library/Caches/pavouk` |
 
@@ -283,9 +295,10 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/app/mod.rs` | rozhraní: stav programu a hlavní smyčka |
 | `src/app/view.rs` | zobrazená stránka, posun, výběr prvku a hledání |
 | `src/app/restore.rs` | obnovení panelů po spuštění |
-| `src/app/tabs.rs` | panely a jejich historie |
+| `src/app/tabs.rs` | panely a jejich historie zpět a vpřed |
 | `src/app/navigate.rs` | načítání stránek, odkazy a formuláře |
 | `src/app/outline.rs` | osnova stránky |
+| `src/app/suggest.rs` | napovídání v adresním řádku |
 | `src/app/download.rs` | stahování vybraného odkazu a složka pro ně |
 | `src/app/media.rs` | přehrávání, PDF a výchozí aplikace |
 | `src/app/input.rs` | klávesy a myš |
@@ -298,6 +311,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/keys.rs` | tabulka klávesových zkratek, ze které vzniká i nápověda |
 | `src/session.rs` | soubor s panely pro další spuštění |
 | `src/bookmarks.rs` | záložky |
+| `src/history.rs` | trvalá historie a její stránka |
 | `src/net.rs` | stahování, kódování češtiny, adresní řádek |
 | `src/download.rs` | ukládání stahovaných souborů na disk |
 | `src/page.rs` | DOM, formuláře a jejich odeslání |

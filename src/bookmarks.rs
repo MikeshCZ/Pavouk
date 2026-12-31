@@ -40,6 +40,11 @@ impl Bookmarks {
         self.list.iter().any(|(u, _)| u == url)
     }
 
+    /// Adresy a názvy.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.list.iter().map(|(u, t)| (u.as_str(), t.as_str()))
+    }
+
     /// Přidá, nebo odebere záložku. Mění čerstvě načtený soubor, takže změny jiných spuštěných Pavouků zachová.
     pub fn toggle(&mut self, url: &str, title: &str) -> io::Result<bool> {
         let path = self.path.as_ref().ok_or_else(|| io::Error::other(t().storage.no_home_reason))?;

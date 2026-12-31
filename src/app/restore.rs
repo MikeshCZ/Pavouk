@@ -5,10 +5,10 @@ use std::io;
 use url::Url;
 
 use super::App;
-use super::tabs::{Nav, Tab, Tabs};
+use super::tabs::{Nav, Tab, Tabs, blank_page};
 use super::view::View;
 use crate::net::Request;
-use crate::pages::{about, internal_page};
+use crate::pages::about;
 use crate::session::{self, Session};
 use crate::texts::t;
 
@@ -44,8 +44,8 @@ impl App {
             return;
         }
         let look = self.look();
-        let blank = || internal_page(about("blank").url, &self.bookmarks).expect("prázdná stránka existuje");
-        let tabs = saved.list.into_iter().map(|saved| Tab::restored(View::new(blank(), look, &self.images), saved)).collect();
+        let blank = |saved| Tab::restored(View::new(blank_page(), look, &self.images), saved);
+        let tabs = saved.list.into_iter().map(blank).collect();
         self.tabs = Tabs::restored(tabs, saved.current);
         self.wake();
         self.fit();
@@ -59,7 +59,7 @@ impl App {
         }
         let Some(saved) = tab.pending.take() else { return };
         if saved.url.scheme() == "about" {
-            let page = internal_page(saved.url.clone(), &self.bookmarks).or_else(|| internal_page(about("home").url, &self.bookmarks));
+            let page = self.internal_page(saved.url.clone()).or_else(|| self.internal_page(about("home").url));
             let look = self.look();
             let tab = self.tabs.current_mut();
             tab.show(page.expect("domovská stránka existuje"), Nav::Replace, look, &self.images);

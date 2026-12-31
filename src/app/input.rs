@@ -7,6 +7,7 @@ use ratatui::layout::{Margin, Position, Rect};
 
 use super::App;
 use super::tabs::Nav;
+use super::suggest::Suggest;
 use super::view::Found;
 use crate::keys::{self, Action};
 use crate::net::{self, Request};
@@ -33,6 +34,14 @@ pub(super) struct Prompt {
     pub(super) kind: PromptKind,
     pub(super) text: Vec<char>,
     pub(super) cursor: usize,
+    pub(super) suggest: Suggest,
+}
+
+/// Otázka, na kterou se odpovídá Ano, nebo Ne.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Question {
+    Quit,
+    ClearHistory,
 }
 
 pub(super) enum Mode {
@@ -45,8 +54,8 @@ pub(super) enum Mode {
     Settings { index: usize },
     /// Osnova stránky s vybraným nadpisem. Když se v ní hledá, nahradí ji `PromptKind::Heading`.
     Outline { index: usize },
-    /// Dotaz, jestli opravdu skončit. `yes` je právě vybraná odpověď.
-    Quit { yes: bool },
+    /// `yes` je právě vybraná odpověď.
+    Ask { question: Question, yes: bool },
 }
 
 impl Prompt {
@@ -107,6 +116,7 @@ impl App {
                             p.insert(c);
                         }
                     }
+                    self.suggest();
                 }
             }
             _ => {}
@@ -115,7 +125,7 @@ impl App {
 
     pub(super) fn prompt(&mut self, kind: PromptKind, text: &str) {
         let text: Vec<char> = text.chars().collect();
-        self.mode = Mode::Prompt(Prompt { kind, cursor: text.len(), text });
+        self.mode = Mode::Prompt(Prompt { kind, cursor: text.len(), text, suggest: Suggest::default() });
     }
 
     fn key(&mut self, key: KeyEvent) {
@@ -137,9 +147,9 @@ impl App {
                 self.key_settings(key, index);
             }
             Mode::Outline { .. } => self.key_outline(key),
-            Mode::Quit { yes } => {
-                let yes = *yes;
-                self.key_quit(key, yes);
+            Mode::Ask { question, yes } => {
+                let (question, yes) = (*question, *yes);
+                self.key_ask(key, question, yes);
             }
             Mode::Select { field, index } => {
                 let field = *field;
@@ -272,6 +282,7 @@ impl App {
 
             Action::ToggleBookmark => self.toggle_bookmark(),
             Action::Bookmarks => self.navigate(about("bookmarks"), Nav::Push),
+            Action::History => self.navigate(about("history"), Nav::Push),
             Action::Images => self.step(Setting::Images, true),
             Action::Wide => self.step(Setting::Wide, true),
             Action::Reader => self.step(Setting::Reader, true),
@@ -292,23 +303,43 @@ impl App {
     /// Skončí, ale stahování ani více panelů, které se příště nevrátí, nezavře bez dotazu.
     fn ask_to_quit(&mut self) {
         if self.tabs.len() > 1 && !self.keeps_tabs() || !self.downloads.is_empty() {
-            self.mode = Mode::Quit { yes: false };
+            self.mode = Mode::Ask { question: Question::Quit, yes: false };
         } else {
             self.quit = true;
         }
     }
 
-    fn key_quit(&mut self, key: KeyEvent, yes: bool) {
+    fn key_ask(&mut self, key: KeyEvent, question: Question, yes: bool) {
         // Odpověď jde vybrat i prvním písmenem.
         let starts = |answer: &str, c: char| answer.to_lowercase().starts_with(c.to_ascii_lowercase());
         let plain = !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         match key.code {
-            KeyCode::Left | KeyCode::Right | KeyCode::Tab | KeyCode::BackTab => self.mode = Mode::Quit { yes: !yes },
-            KeyCode::Enter if yes => self.quit = true,
-            KeyCode::Char(c) if plain && starts(t().quit.yes, c) => self.quit = true,
-            KeyCode::Enter | KeyCode::Esc => self.mode = Mode::Normal,
-            KeyCode::Char(c) if plain && starts(t().quit.no, c) => self.mode = Mode::Normal,
+            KeyCode::Left | KeyCode::Right | KeyCode::Tab | KeyCode::BackTab => self.mode = Mode::Ask { question, yes: !yes },
+            KeyCode::Enter => self.answer(question, yes),
+            KeyCode::Esc => self.answer(question, false),
+            KeyCode::Char(c) if plain && starts(t().question.yes, c) => self.answer(question, true),
+            KeyCode::Char(c) if plain && starts(t().question.no, c) => self.answer(question, false),
             _ => {}
+        }
+    }
+
+    fn answer(&mut self, question: Question, yes: bool) {
+        // Otázka z nabídky nastavení se vrátí do ní.
+        self.mode = self.settings_index().map_or(Mode::Normal, |index| Mode::Settings { index });
+        match question {
+            Question::Quit => self.quit = yes,
+            Question::ClearHistory if yes => self.clear_history(),
+            Question::ClearHistory => {}
+        }
+    }
+
+    fn clear_history(&mut self) {
+        self.message = Some(match self.history.clear() {
+            Ok(()) => t().history.cleared.into(),
+            Err(e) => (t().history.not_cleared)(&e),
+        });
+        for view in self.tabs.views_mut().filter(|view| view.page.url.path() == "history") {
+            view.rebuild(&self.bookmarks, &self.history, &self.images);
         }
     }
 
@@ -317,6 +348,7 @@ impl App {
         match &self.mode {
             Mode::Settings { index } => Some(*index),
             Mode::Prompt(p) if p.kind == PromptKind::DownloadDir => Some(Setting::DownloadDir.position()),
+            Mode::Ask { question: Question::ClearHistory, .. } => Some(Setting::ClearHistory.position()),
             _ => None,
         }
     }
@@ -330,7 +362,11 @@ impl App {
             KeyCode::Home => 0,
             KeyCode::End => last,
             KeyCode::Enter | KeyCode::Char(' ') if Setting::ALL[index] == Setting::DownloadDir => return self.ask_download_dir(),
-            KeyCode::Left | KeyCode::Right if Setting::ALL[index] == Setting::DownloadDir => index,
+            KeyCode::Enter | KeyCode::Char(' ') if Setting::ALL[index] == Setting::ClearHistory => {
+                self.mode = Mode::Ask { question: Question::ClearHistory, yes: false };
+                return;
+            }
+            KeyCode::Left | KeyCode::Right if Setting::ALL[index].count() == 0 => index,
             KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right => {
                 let setting = Setting::ALL[index];
                 self.step(setting, key.code != KeyCode::Left);
@@ -385,6 +421,7 @@ impl App {
     fn key_prompt(&mut self, key: KeyEvent) {
         let Mode::Prompt(p) = &mut self.mode else { return };
         let in_outline = matches!(p.kind, PromptKind::Heading(_));
+        let suggests = p.suggest.any();
         match key.code {
             KeyCode::Esc => self.close_prompt(),
             KeyCode::Backspace if p.text.is_empty() => self.close_prompt(),
@@ -399,7 +436,15 @@ impl App {
                 self.confirm(kind, text);
             }
             KeyCode::Down | KeyCode::Up | KeyCode::PageDown | KeyCode::PageUp if in_outline => self.move_in_outline(key.code),
-            _ => p.edit(key),
+            KeyCode::Down | KeyCode::Tab if suggests => self.step_suggestion(true),
+            KeyCode::Up | KeyCode::BackTab if suggests => self.step_suggestion(false),
+            _ => {
+                let before = p.text.clone();
+                p.edit(key);
+                if p.text != before {
+                    self.suggest();
+                }
+            }
         }
     }
 
@@ -489,9 +534,15 @@ impl App {
                     press(self, KeyCode::Enter);
                 }
             }
-            Mode::Quit { .. } => {
-                if let Some(answer) = self.quit_answers().iter().position(|place| place.contains(at)) {
-                    self.mode = Mode::Quit { yes: answer == 0 };
+            Mode::Ask { question, .. } => {
+                if let Some(answer) = self.answers(question).iter().position(|place| place.contains(at)) {
+                    self.answer(question, answer == 0);
+                }
+            }
+            Mode::Prompt(_) => {
+                let area = self.suggestions_area();
+                if area.contains(at) {
+                    self.select_suggestion(Some((at.y - area.y) as usize));
                     press(self, KeyCode::Enter);
                 }
             }

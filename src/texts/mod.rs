@@ -8,6 +8,7 @@ mod en;
 
 use std::fmt::Display;
 
+use crate::history::Date;
 use crate::keys::Action;
 use crate::platform;
 
@@ -83,6 +84,9 @@ pub struct Texts {
     pub downloads: Downloads,
     pub settings: Settings,
     pub outline: Outline,
+    pub suggest: Suggest,
+    pub history: History,
+    pub question: Question,
     pub quit: Quit,
     pub help: Help,
     pub pages: Pages,
@@ -228,6 +232,10 @@ pub struct Settings {
     pub reader: Choices<2>,
     pub text_video: Choices<2>,
     pub restore_tabs: Choices<2>,
+    /// Pořadí odpovídá `Keep`.
+    pub history: Choices<4>,
+    pub clear_history: Text,
+    pub history_entries: Fill,
     pub download_dir: Text,
     /// Jméno i jazyky musí poznat i ten, kdo nerozumí tomu současnému.
     pub language: Choices<3>,
@@ -238,6 +246,10 @@ pub struct Settings {
     pub wide_hint: Text,
     pub reader_hint: Text,
     pub restore_tabs_hint: Text,
+    pub history_limited: Text,
+    pub history_off: Text,
+    pub history_forever: Text,
+    pub clear_history_hint: Text,
     pub download_dir_hint: Text,
     pub language_hint: Text,
     /// Doplní se přepínač pro `mpv`.
@@ -263,7 +275,38 @@ pub struct Outline {
     pub nothing: Text,
 }
 
-/// Dotaz před ukončením s více panely nebo rozběhnutým stahováním. Odpovědi musí začínat různými písmeny, dají se jimi vybrat.
+/// Návrhy v adresním řádku.
+pub struct Suggest {
+    pub title: Text,
+    pub keys: Text,
+}
+
+/// Trvalá historie. Texty kromě chyb a otázky se vkládají do HTML.
+pub struct History {
+    pub title: Text,
+    pub empty: Text,
+    /// Upozornění na stránce, když se historie neukládá.
+    pub off: Text,
+    pub today: Text,
+    pub yesterday: Text,
+    pub date: fn(&Date) -> String,
+    pub newer: Text,
+    pub older: Text,
+    pub clear_question: Text,
+    pub cleared: Text,
+    pub not_cleared: Fill,
+    pub not_loaded: Fill,
+    pub not_saved: Fill,
+}
+
+/// Odpovědi na otázku v okně. Musí začínat různými písmeny, dají se jimi vybrat.
+pub struct Question {
+    pub yes: Text,
+    pub no: Text,
+    pub keys: Text,
+}
+
+/// Dotaz před ukončením s více panely nebo rozběhnutým stahováním.
 pub struct Quit {
     pub title: Text,
     /// Doplní se počet panelů.
@@ -271,9 +314,6 @@ pub struct Quit {
     /// Doplní se počet souborů.
     pub downloads: Fill,
     pub question: Text,
-    pub yes: Text,
-    pub no: Text,
-    pub keys: Text,
 }
 
 pub struct Help {
@@ -432,7 +472,7 @@ mod tests {
             assert!(keys(texts) == keys(&cs::TEXTS), "{code}");
             assert_eq!(tags(texts), tags(&cs::TEXTS), "{code}");
             assert!(texts.pages.readme.contains(texts.pages.readme_gallery), "{code}");
-            assert_ne!(texts.quit.yes.chars().next(), texts.quit.no.chars().next(), "{code}");
+            assert_ne!(texts.question.yes.chars().next(), texts.question.no.chars().next(), "{code}");
         }
         assert_eq!(cs::TEXTS.settings.language.values.len(), LANGUAGES.len() + 1);
     }

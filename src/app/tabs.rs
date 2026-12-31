@@ -4,13 +4,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use url::Url;
+
 use super::App;
 use super::input::{Mode, PromptKind};
 use super::view::{Look, View};
 use crate::images::Store;
-use crate::net::{self, Request};
+use crate::net::{self, Request, Response};
 use crate::page::Page;
-use crate::pages::{about, internal_page};
+use crate::pages::{about, internal_page, static_page};
 use crate::render::Item;
 use crate::session::{SavedTab, SavedTabs};
 use crate::texts::t;
@@ -139,6 +141,13 @@ impl Tab {
     }
 }
 
+/// Stránka panelu, ve kterém se zatím nic nenačetlo.
+pub(super) fn blank_page() -> Page {
+    let request = about("blank");
+    let html = static_page("blank").expect("prázdná stránka existuje");
+    Page::new(request.clone(), Response { url: request.url, status: 200, html, pdf: None })
+}
+
 /// Otevřené panely. Aspoň jeden existuje vždycky.
 pub(super) struct Tabs {
     list: Vec<Tab>,
@@ -231,16 +240,21 @@ impl Tabs {
 }
 
 impl App {
+    /// Stránka, kterou skládá sám Pavouk, s čerstvým obsahem.
+    pub(super) fn internal_page(&mut self, url: Url) -> Option<Page> {
+        self.history.refresh();
+        internal_page(url, &self.bookmarks, &self.history)
+    }
+
     pub(super) fn open_tab(&mut self, request: Request, background: bool) {
         self.message = None;
         // Ukázkové PDF není stránka, panel by zůstal prázdný.
         if request.url.scheme() == "about" && net::has_pdf_extension(&request.url) {
             return self.view_document(&request.url, &[]);
         }
-        let internal = internal_page(request.url.clone(), &self.bookmarks);
+        let internal = self.internal_page(request.url.clone());
         let external = internal.is_none();
-        let blank = || internal_page(about("blank").url, &self.bookmarks).expect("prázdná stránka existuje");
-        let page = internal.unwrap_or_else(blank);
+        let page = internal.unwrap_or_else(blank_page);
         let mut tab = Tab::new(View::new(page, self.look(), &self.images));
         if external {
             tab.loading = Some(self.start(request, Nav::Replace, background));
@@ -305,11 +319,11 @@ impl App {
     }
 
     pub(super) fn show(&mut self, page: Page, nav: Nav) {
-        // Rozepsaná adresa, hledání, zkratka, nastavení a dotaz na ukončení zůstanou.
+        // Rozepsaná adresa, hledání, zkratka, nastavení a otázka zůstanou.
         // Pole, čísla a osnova patřily k předchozí stránce.
         let keep = match &self.mode {
             Mode::Prompt(p) => !matches!(p.kind, PromptKind::Field(_) | PromptKind::Heading(_)),
-            Mode::Settings { .. } | Mode::Quit { .. } | Mode::Prefix(_) => true,
+            Mode::Settings { .. } | Mode::Ask { .. } | Mode::Prefix(_) => true,
             Mode::Normal | Mode::Hints { .. } | Mode::Select { .. } | Mode::Outline { .. } => false,
         };
         if !keep {

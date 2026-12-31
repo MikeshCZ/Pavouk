@@ -13,7 +13,7 @@ use crate::clipboard;
 use crate::js;
 use crate::net::{self, Request, Response};
 use crate::page::{Kind, Page, clean};
-use crate::pages::{error_page, internal_page};
+use crate::pages::error_page;
 use crate::player;
 use crate::render::{Item, Media};
 use crate::texts::t;
@@ -26,7 +26,7 @@ impl App {
             if net::has_pdf_extension(&request.url) {
                 return self.view_document(&request.url, &[]);
             }
-            match internal_page(request.url, &self.bookmarks) {
+            match self.internal_page(request.url) {
                 Some(page) => self.show(page, nav),
                 None => self.message = Some(t().messages.no_such_page.into()),
             }
@@ -74,9 +74,16 @@ impl App {
                 // Adresa bez obsahu nestačí, když dokument vznikl až odesláním formuláře. Pak zůstane upozornění.
                 let usable = pdf.filter(|data| !data.is_empty() || loading.request.post.is_none());
                 let document = usable.map(|data| (res.url.clone(), data));
+                let visited = (restored.is_none() && status < 400).then(|| res.url.clone());
+                let before = self.tabs.view().page.url.clone();
                 // Současná stránka zůstane, jen prázdný panel dostane upozornění s adresou.
                 if document.is_none() || self.tabs.view().page.url.as_str() == "about:blank" {
                     self.show(Page::new(loading.request.clone(), res), loading.nav);
+                }
+                if let Some(url) = visited.filter(|url| *url != before) {
+                    let page = &self.tabs.view().page;
+                    let title = if page.url == url { page.title.clone() } else { String::new() };
+                    self.remember(&loading.request, &url, &title);
                 }
                 if let Some(saved) = &restored {
                     self.tabs.current_mut().settle(saved);
@@ -109,9 +116,14 @@ impl App {
         let request = loading.request.clone();
         match result {
             Ok(res) => {
-                tab.show(Page::new(request, res), loading.nav, look, &self.images);
+                let visited = (restored.is_none() && res.status < 400).then(|| res.url.clone());
+                tab.show(Page::new(request.clone(), res), loading.nav, look, &self.images);
                 if let Some(saved) = &restored {
                     tab.settle(saved);
+                }
+                if let Some(url) = visited {
+                    let title = tab.view.page.title.clone();
+                    self.remember(&request, &url, &title);
                 }
             }
             Err(e) => {
@@ -120,6 +132,13 @@ impl App {
             }
         }
         self.save_cookies();
+    }
+
+    /// Přidá stránku do trvalé historie. Výsledek formuláře ne, ze samotné adresy by se znovu neotevřel.
+    fn remember(&mut self, request: &Request, url: &Url, title: &str) {
+        if request.post.is_none() && let Err(e) = self.history.add(url.as_str(), title) {
+            self.message = Some((t().history.not_saved)(&e));
+        }
     }
 
     fn save_cookies(&mut self) {

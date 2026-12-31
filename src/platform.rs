@@ -23,6 +23,21 @@ pub fn private_file(path: &Path) -> io::Result<File> {
     OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)
 }
 
+/// Otevře soubor pro zápis na konec. Číst ho smí jen vlastník.
+pub fn private_append(path: &Path) -> io::Result<File> {
+    OpenOptions::new().append(true).create(true).mode(0o600).open(path)
+}
+
+/// O kolik sekund byl v daném okamžiku (v sekundách od 1. 1. 1970 UTC) místní čas před světovým.
+pub fn utc_offset(time: i64) -> i64 {
+    // SAFETY: `tm` jsou jen čísla a ukazatel, nuly jsou pro ně platné. `localtime_r` nesahá na sdílenou paměť.
+    unsafe {
+        let mut parts: libc::tm = std::mem::zeroed();
+        let time = time as libc::time_t;
+        if libc::localtime_r(&time, &mut parts).is_null() { 0 } else { parts.tm_gmtoff }
+    }
+}
+
 /// Vytvoří složku i s nadřazenými, dovnitř smí jen vlastník.
 pub fn private_dir(path: &Path) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(path)

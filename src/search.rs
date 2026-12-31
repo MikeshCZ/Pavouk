@@ -62,7 +62,8 @@ pub fn contains(text: &str, wanted: &str) -> bool {
     folded(text).contains(&folded(wanted))
 }
 
-fn folded(text: &str) -> String {
+/// Text v podobě, ve které se porovnává.
+pub fn folded(text: &str) -> String {
     let mut chars = Vec::new();
     text.chars().for_each(|c| fold(c, |c| push(&mut chars, c, ())));
     chars.into_iter().map(|c| c.0).collect()
