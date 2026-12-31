@@ -6,7 +6,9 @@
 
 # Pavouk
 
-A text web browser for the terminal. It is written in Rust on top of [Ratatui](https://ratatui.rs) and renders HTML by itself, without CSS and JavaScript. *Pavouk* is Czech for spider.
+A text web browser for the terminal. It is written in Rust on top of [Ratatui](https://ratatui.rs) and renders HTML by itself, without CSS and JavaScript.
+
+*Pavouk* means “spider” in Czech.
 
 ## Screenshots
 
