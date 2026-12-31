@@ -196,6 +196,8 @@ pub struct Messages {
     pub reader_on: Text,
     pub reader_on_no_article: Text,
     pub reader_off: Text,
+    pub theme_light: Text,
+    pub theme_dark: Text,
     /// Doplní se možnost z [`Settings::images`].
     pub images: Fill,
 }
@@ -230,6 +232,8 @@ pub struct Settings {
     pub images: Choices<3>,
     pub wide: Choices<2>,
     pub reader: Choices<2>,
+    /// Pořadí odpovídá `Appearance`.
+    pub theme: Choices<3>,
     pub text_video: Choices<2>,
     pub restore_tabs: Choices<2>,
     /// Pořadí odpovídá `Keep`.
@@ -245,6 +249,10 @@ pub struct Settings {
     pub images_nothing: Text,
     pub wide_hint: Text,
     pub reader_hint: Text,
+    pub theme_unknown: Text,
+    pub theme_light_terminal: Text,
+    pub theme_dark_terminal: Text,
+    pub theme_own: Text,
     pub restore_tabs_hint: Text,
     pub history_limited: Text,
     pub history_off: Text,

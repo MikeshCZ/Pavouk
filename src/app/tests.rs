@@ -468,7 +468,7 @@ fn switches_language() {
     for _ in 0..Setting::ALL.len() {
         let screen = t.screen();
         // Cesta ke složce se vejít nemusí.
-        assert!(!screen.lines().skip(5).take(15).any(|l| l.contains('…') && !l.contains("Download to")), "{screen}");
+        assert!(!screen.lines().skip(5).take(16).any(|l| l.contains('…') && !l.contains("Download to")), "{screen}");
         t.press("j");
     }
     t.key(KeyCode::Left, KeyModifiers::NONE);
@@ -789,13 +789,13 @@ fn changes_download_folder() {
     let (url, _) = serve("200 OK\r\nContent-Length: 5", b"obsah");
     let mut t = Tester::with_page("download-folder", &format!("<title>A</title><a href='{url}a.zip'>zip</a>"));
     let default = t.dir.join("stazene");
-    t.press("Sjjjjjjj");
+    t.press("Sjjjjjjjj");
     let screen = t.screen();
     assert!(screen.contains("Stahovat do") && screen.contains("/stazene ") && screen.contains("Enter změní složku"), "{screen}");
     // Šipky tu nemají co přepínat. Esc psaní zruší a zůstane v nabídce.
     t.key(KeyCode::Right, KeyModifiers::NONE);
     t.press("\nx\x1b");
-    assert_eq!(t.app.settings_index(), Some(7));
+    assert_eq!(t.app.settings_index(), Some(8));
     assert_eq!(t.app.download_dir.as_ref(), Some(&default));
 
     let write = |t: &mut Tester, text: &str| {
@@ -818,7 +818,7 @@ fn changes_download_folder() {
     t.press("\x1b\tgd");
     t.finish_downloads();
     assert_eq!((t.downloaded("jiná složka"), t.downloaded("stazene")), (vec!["a.zip".to_string()], vec![]));
-    t.press("Sjjjjjjj");
+    t.press("Sjjjjjjjj");
     write(&mut t, "");
     assert_eq!((t.message(), t.app.download_dir.as_ref()), ("", Some(&default)));
     assert_eq!(start(&t.dir).download_dir, Some(default));
@@ -826,7 +826,7 @@ fn changes_download_folder() {
 
 /// Zapne obnovování panelů v nabídce nastavení.
 fn restore_tabs(t: &mut Tester) {
-    t.press("Sjjjj\n");
+    t.press("Sjjjjj\n");
     assert!(t.screen().contains("Obnovit panely      zapnuté"), "{}", t.screen());
     t.press("\x1b");
 }
@@ -886,7 +886,7 @@ fn restores_tabs() {
     assert_eq!(t.title(), "Nápověda");
 
     // Po vypnutí se uložené panely smažou.
-    t.press("Sjjjj\n\x1bq");
+    t.press("Sjjjjj\n\x1bq");
     assert!(!t.app.quit);
     t.app.save_tabs().unwrap();
     assert!(!t.dir.join("session.json").exists());
@@ -1120,7 +1120,7 @@ fn history_can_be_limited_and_cleared() {
         let screen = t.screen();
         assert!(screen.contains(text), "{text}: {screen}");
     };
-    t.press("jjjjj");
+    t.press("jjjjjj");
     row(&mut t, "Historie            rok ");
     row(&mut t, "Starší záznamy se smažou");
     t.press("\n");
@@ -1136,13 +1136,13 @@ fn history_can_be_limited_and_cleared() {
     row(&mut t, "První");
 
     // Smazání se ptá, předem je vybrané Ne a obě odpovědi se vrátí do nabídky.
-    t.press("Sjjjjjj");
+    t.press("Sjjjjjjj");
     row(&mut t, "Smazat historii     záznamů: 1 ");
     for keys in ["\n", "\x1b", "n"] {
         t.press("\n");
         row(&mut t, "Opravdu smazat celou historii?");
         t.press(keys);
-        assert_eq!((t.app.settings_index(), t.app.history.visits().len()), (Some(6), 1), "{keys:?}");
+        assert_eq!((t.app.settings_index(), t.app.history.visits().len()), (Some(7), 1), "{keys:?}");
         assert!(!t.screen().contains("Opravdu"));
     }
     t.key(KeyCode::Right, KeyModifiers::NONE);
@@ -1150,7 +1150,7 @@ fn history_can_be_limited_and_cleared() {
     // Myší stačí kliknout na řádek a na odpověď.
     click(&mut t, "Smazat historii");
     click(&mut t, "Ano");
-    assert_eq!((t.app.settings_index(), t.message()), (Some(6), "Historie smazána"));
+    assert_eq!((t.app.settings_index(), t.message()), (Some(7), "Historie smazána"));
     assert!(t.app.history.visits().is_empty() && !t.dir.join("history.tsv").exists());
     t.press("\x1b");
     let screen = t.screen();
@@ -1221,4 +1221,48 @@ fn address_suggests_known_pages() {
         t.press("\t");
         terminal.draw(|f| t.app.draw(f)).unwrap();
     }
+}
+
+#[test]
+fn switches_theme() {
+    use ratatui::style::{Color, Modifier};
+
+    let mut t = Tester::with_page("theme", "<title>A</title><p>text <a href=b.html>odkaz</a>");
+    let cells = |t: &mut Tester| {
+        let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
+        terminal.draw(|f| t.app.draw(f)).unwrap();
+        terminal.backend().buffer().clone()
+    };
+    let link = |t: &mut Tester| {
+        let cells = cells(t);
+        let cell = cells.content.iter().find(|c| c.modifier.contains(Modifier::UNDERLINED)).unwrap();
+        (cell.fg, cell.bg)
+    };
+    t.app.truecolor = true;
+    let (light, own) = (Color::Rgb(0x1d, 0x62, 0xeb), Color::Rgb(0xef, 0xf1, 0xf5));
+    let plain = (Color::Blue, Color::Reset);
+    // Terminál barvu neprozradil, bere se jako tmavý.
+    assert_eq!(link(&mut t), plain);
+    t.press("zt");
+    assert_eq!((link(&mut t), t.message()), ((light, own), "Světlý vzhled"));
+    assert!(cells(&mut t).content.iter().all(|c| c.bg == own), "vlastní pozadí má celá obrazovka");
+    // Kurzor si Pavouk kreslí sám, ten z terminálu by na opačném pozadí nemusel být vidět.
+    t.press("oab");
+    assert!(cells(&mut t)[(26, HEIGHT - 1)].modifier.contains(Modifier::REVERSED), "{}", t.screen());
+    t.press("\x1bzt");
+    assert_eq!((link(&mut t), t.message()), (plain, "Tmavý vzhled"));
+
+    // Ve světlém terminálu se jeho pozadí nechá být a opačný je tmavý.
+    t.app.images.terminal = Some([255; 3]);
+    assert_eq!(link(&mut t), (light, Color::Reset));
+    t.press("zt");
+    assert_eq!(link(&mut t), (Color::Rgb(0x89, 0xb4, 0xfa), Color::Rgb(0x1e, 0x1e, 0x2e)));
+    t.press("ztSjjj");
+    let screen = t.screen();
+    assert!(screen.contains("Vzhled              podle terminálu") && screen.contains("Terminál má světlé pozadí."), "{screen}");
+    // Klávesa platí do ukončení, nabídka ukládá.
+    assert_eq!(start(&t.dir).choice(Setting::Theme), 0);
+    t.press("\n\n");
+    assert!(t.screen().contains("Vzhled              světlý"));
+    assert_eq!(start(&t.dir).choice(Setting::Theme), 2);
 }

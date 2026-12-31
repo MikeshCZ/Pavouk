@@ -49,6 +49,7 @@ Kliknutím se obrázek zvětší.
 - režim čtení, který z článku nechá jen text bez okolí stránky
 - načtení stránky i s JavaScriptem přes headless Firefox
 - nabídka nastavení, která si volby pamatuje i po dalším spuštění
+- světlý a tmavý vzhled, sám se přizpůsobí terminálu
 - rozhraní v češtině a angličtině
 - výpis stránky do prostého textu (`--dump`)
 
@@ -198,6 +199,7 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vyc
 | `gi` | historie navštívených stránek |
 | `zi` | obrázky zapnuté, složené ze znaků, nebo vypnuté |
 | `zw` | přepnout šířku textu |
+| `zt` | přepnout světlý a tmavý vzhled |
 | `S` | nastavení |
 | `C` `C` | smazat všechny uložené cookies (druhý stisk potvrzuje) |
 | `q`, `:q` | konec, při stahování nebo více panelech, které se příště neobnoví, až po potvrzení |
@@ -216,6 +218,7 @@ Klávesa `S` otevře nabídku hlavních nastavení. Šipkami vybereš řádek, `
 | Obrázky | zapnuté | ze znaků, vypnuté | `zi` |
 | Šířka textu | nejvýš 100 znaků | celé okno | `zw` |
 | Režim čtení | vypnutý | zapnutý | `zr` |
+| Vzhled | podle terminálu | tmavý, světlý | `zt` |
 | Video v terminálu | automaticky | jen ze znaků | |
 | Obnovit panely | vypnuté | zapnuté | |
 | Historie | rok | měsíc, vypnutá, bez omezení | |
@@ -223,9 +226,11 @@ Klávesa `S` otevře nabídku hlavních nastavení. Šipkami vybereš řádek, `
 | Stahovat do | složka systému pro stažené soubory | libovolná složka | |
 | Jazyk / Language | podle systému | Čeština, English | |
 
-Změna v nabídce platí hned a zůstane i po dalším spuštění. Klávesy `zi`, `zw` a `zr` přepínají jen do ukončení programu.
+Změna v nabídce platí hned a zůstane i po dalším spuštění. Klávesy `zi`, `zw`, `zr` a `zt` přepínají jen do ukončení programu.
 
 Obrázky „ze znaků“ jsou hrubší, ale fungují v každém terminálu. Hodí se, když se ty skutečné zobrazují špatně. V terminálu bez grafiky se ze znaků skládají vždycky, takže tam tahle možnost v nabídce není.
+
+**Vzhled** „podle terminálu“ se při spuštění zeptá terminálu na barvu pozadí a podle ní zvolí barvy textu, pozadí nechá být. Změna v terminálu za běhu se projeví až po novém spuštění Pavouka. Když terminál neodpoví, rozhodne proměnná `COLORFGBG`, a pokud chybí, bere se pozadí jako tmavé. Tmavý a světlý vzhled obarví i pozadí, takže fungují v jakémkoli terminálu. Přehrávače a `tdf` mají barvy vlastní.
 
 Když se video nezobrazí nebo je obraz rozbitý, přepni **Video v terminálu** na „jen ze znaků“. `mpv` se pak spustí s `--vo=tct`, což funguje v každém terminálu, a zvuk se přehraje bez okna. Automaticky se výstup volí podle terminálu: `--vo=kitty,tct`, `--vo=sixel,tct`, nebo jen `--vo=tct`.
 
@@ -304,6 +309,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/app/input.rs` | klávesy a myš |
 | `src/app/draw.rs` | kreslení na obrazovku |
 | `src/app/tests.rs` | testy ovládání |
+| `src/theme.rs` | světlý a tmavý vzhled, zjištění pozadí terminálu |
 | `src/texts/mod.rs` | seznam textů, které program ukazuje, a výběr jazyka |
 | `src/texts/cs.rs`, `src/texts/en.rs` | texty v češtině a angličtině |
 | `src/texts/style.cs.html`, `src/texts/style.en.html` | ukázková stránka pro `--style` |

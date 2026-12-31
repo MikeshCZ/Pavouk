@@ -1,11 +1,12 @@
 //! Vše, co se mezi systémy liší nebo na Windows nejde stejně: jazyk, práva souborů, procesy a signály.
 
 use std::fs::{DirBuilder, File, OpenOptions};
-use std::io;
+use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 /// Příkaz, který otevře adresu ve výchozí aplikaci.
 pub const OPENER: &str = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
@@ -36,6 +37,40 @@ pub fn utc_offset(time: i64) -> i64 {
         let time = time as libc::time_t;
         if libc::localtime_r(&time, &mut parts).is_null() { 0 } else { parts.tm_gmtoff }
     }
+}
+
+/// Pošle terminálu dotaz a vrátí, co odpověděl do textu `end` nebo do vypršení času. Terminál musí být v raw režimu.
+pub fn ask_terminal(query: &str, end: &str, limit: Duration) -> String {
+    let deadline = Instant::now() + limit;
+    let mut answer = String::new();
+    let mut out = io::stdout();
+    if out.write_all(query.as_bytes()).and_then(|()| out.flush()).is_err() {
+        return answer;
+    }
+    while !answer.contains(end) {
+        let left = deadline.saturating_duration_since(Instant::now()).as_millis() as libc::c_int;
+        let mut input = libc::pollfd { fd: libc::STDIN_FILENO, events: libc::POLLIN, revents: 0 };
+        // SAFETY: předává se jediný platný záznam.
+        if left == 0 || unsafe { libc::poll(&mut input, 1, left) } == 0 {
+            break;
+        }
+        if input.revents & libc::POLLIN == 0 {
+            // Čekání mohl přerušit signál, jinak je vstup zavřený.
+            if input.revents != 0 {
+                break;
+            }
+            continue;
+        }
+        let mut data = [0_u8; 64];
+        // Přímo ze systému, protože `std` si čte dopředu a stisknuté klávesy by se ztratily.
+        // SAFETY: zapisuje se nejvýš do celého pole.
+        let count = unsafe { libc::read(libc::STDIN_FILENO, data.as_mut_ptr().cast(), data.len()) };
+        if count <= 0 {
+            break;
+        }
+        answer.extend(data[..count as usize].iter().map(|b| char::from(*b)));
+    }
+    answer
 }
 
 /// Vytvoří složku i s nadřazenými, dovnitř smí jen vlastník.

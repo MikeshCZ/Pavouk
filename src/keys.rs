@@ -59,6 +59,7 @@ pub enum Action {
     Images,
     Wide,
     Reader,
+    Theme,
     Settings,
     ClearCookies,
 }
@@ -144,6 +145,7 @@ pub const BINDINGS: &[(&str, Action)] = &[
     ("zi", Action::Images),
     ("zw", Action::Wide),
     ("zr", Action::Reader),
+    ("zt", Action::Theme),
     ("S", Action::Settings),
     ("C", Action::ClearCookies),
 ];

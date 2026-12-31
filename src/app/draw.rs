@@ -2,7 +2,7 @@
 
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Margin, Rect};
+use ratatui::layout::{Margin, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::{Block, BorderType, Clear, Widget};
 use ratatui_image::sliced::{SignedPosition, SlicedImage};
@@ -20,6 +20,7 @@ use crate::player::{self, Playback};
 use crate::render::{Item, Media};
 use crate::settings::Setting;
 use crate::texts::t;
+use crate::theme::{self, Appearance};
 
 /// Od téhle výšky terminálu má lišta panelů vlastní rámeček.
 const FRAMED_TABS: u16 = 16;
@@ -36,6 +37,28 @@ impl App {
     }
 
     pub(super) fn draw(&mut self, frame: &mut Frame) {
+        let theme = self.theme();
+        if self.images.background != theme.background() {
+            self.images.background = theme.background();
+            self.replace_pictures();
+        }
+        let mut pictures = Vec::new();
+        let cursor = self.draw_screen(frame, &mut pictures);
+        if let Some(cursor) = cursor {
+            // Kurzor terminálu by na opačném pozadí nemusel být vidět.
+            match theme.background() {
+                Some(_) => {
+                    let place = Rect::new(cursor.x, cursor.y, 1, 1);
+                    frame.buffer_mut().set_style(place, Style::new().add_modifier(Modifier::REVERSED));
+                }
+                None => frame.set_cursor_position(cursor),
+            }
+        }
+        theme.paint(frame.buffer_mut(), &pictures);
+    }
+
+    /// Nakreslí obrazovku základními barvami, `pictures` doplní o místa s obrázky. Vrací místo kurzoru.
+    fn draw_screen(&mut self, frame: &mut Frame, pictures: &mut Vec<Rect>) -> Option<Position> {
         let full = frame.area();
         // Lišta panelů se objeví, až když je jich víc.
         // V nízkém terminálu zůstane bez rámečku, aby zbylo místo na stránku.
@@ -45,7 +68,7 @@ impl App {
             _ => 3,
         };
         if full.height < 3 + bar || full.width < 12 {
-            return;
+            return None;
         }
         let outline = Rect { y: full.y + bar, height: full.height - bar, ..full };
         let block = Block::bordered().border_type(BorderType::Rounded).border_style(FRAME);
@@ -61,15 +84,13 @@ impl App {
             draw_label(frame.buffer_mut(), tabs.x + 2, tabs.y, t().screen.tabs, Style::new().add_modifier(Modifier::BOLD), TOP);
         }
         block.render(outline, frame.buffer_mut());
-        self.draw_page(frame.buffer_mut());
+        self.draw_page(frame.buffer_mut(), pictures);
         if bar > 0 {
             self.draw_tabs(frame.buffer_mut(), self.tab_row);
         }
         self.draw_header(frame.buffer_mut(), Rect { height: 1, ..outline });
         let bottom = Rect::new(full.x, full.bottom() - 1, full.width, 1);
-        if let Some(x) = self.draw_footer(frame.buffer_mut(), bottom) {
-            frame.set_cursor_position((x, bottom.y));
-        }
+        let cursor = self.draw_footer(frame.buffer_mut(), bottom);
         if bar == 3 {
             tint(frame.buffer_mut(), tabs, self.truecolor);
         }
@@ -90,6 +111,7 @@ impl App {
         if let Some(Playback { kind, window: Some(window), .. }) = self.playback {
             self.draw_window(frame.buffer_mut(), window.area, kind);
         }
+        cursor.map(|x| Position::new(x, bottom.y))
     }
 
     /// Rámeček pro video nebo zvuk. Obraz do něj kreslí `mpv`, do té doby je v něm jen upozornění.
@@ -119,7 +141,7 @@ impl App {
         tint(buf, area, self.truecolor);
     }
 
-    fn draw_page(&mut self, buf: &mut Buffer) {
+    fn draw_page(&mut self, buf: &mut Buffer, pictures: &mut Vec<Rect>) {
         let left = self.left();
         let right = self.area.right();
         for row in 0..self.area.height {
@@ -145,7 +167,7 @@ impl App {
             let place = Rect::new(left.saturating_add(col as u16), self.area.y + (line - scroll) as u16, width as u16, 1);
             buf.set_style(place.intersection(self.area), Style::new().bg(Color::Yellow).fg(Color::Black));
         }
-        self.draw_pictures(buf, left);
+        self.draw_pictures(buf, left, pictures);
         if let Mode::Hints { typed, .. } = &self.mode {
             let style = Style::new().bg(Color::Yellow).fg(Color::Black).add_modifier(Modifier::BOLD);
             for (n, item) in self.tabs.view().visible_items().into_iter().enumerate() {
@@ -161,7 +183,7 @@ impl App {
         }
     }
 
-    fn draw_pictures(&mut self, buf: &mut Buffer, left: u16) {
+    fn draw_pictures(&mut self, buf: &mut Buffer, left: u16, places: &mut Vec<Rect>) {
         // Čísla odkazů ani výběr by přes obrázek nebyly vidět, tak ho na chvíli nahradí popisek.
         let show = match &self.mode {
             Mode::Normal | Mode::Prefix(_) => true,
@@ -192,6 +214,7 @@ impl App {
                     let area = Rect::new(x, self.area.y, self.area.right() - x, height);
                     let position = SignedPosition { x: 0, y: (p.line as i64 - scroll as i64) as i16 };
                     SlicedImage::new(ready, position).render(area, buf);
+                    places.push(Rect::new(x, y, p.cols as u16, shown as u16).intersection(area));
                 }
                 None => {
                     let room = p.cols.min((self.area.right() - x) as usize);
@@ -549,6 +572,13 @@ impl App {
                 .into(),
                 Setting::Wide => texts.wide_hint.into(),
                 Setting::Reader => texts.reader_hint.into(),
+                Setting::Theme => match (self.appearance, self.images.terminal) {
+                    (Appearance::Terminal, None) => texts.theme_unknown,
+                    (Appearance::Terminal, color) if theme::is_light(color) => texts.theme_light_terminal,
+                    (Appearance::Terminal, _) => texts.theme_dark_terminal,
+                    _ => texts.theme_own,
+                }
+                .into(),
                 Setting::RestoreTabs => texts.restore_tabs_hint.into(),
                 Setting::History => match self.history.keep {
                     Keep::Year | Keep::Month => texts.history_limited,

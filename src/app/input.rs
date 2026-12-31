@@ -286,6 +286,7 @@ impl App {
             Action::Images => self.step(Setting::Images, true),
             Action::Wide => self.step(Setting::Wide, true),
             Action::Reader => self.step(Setting::Reader, true),
+            Action::Theme => self.toggle_theme(),
             Action::Settings => self.mode = Mode::Settings { index: 0 },
             Action::ClearCookies if confirmed => {
                 self.message = Some(match self.cookies.clear(&self.agent) {

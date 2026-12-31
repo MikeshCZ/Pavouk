@@ -19,6 +19,7 @@ mod session;
 mod settings;
 mod storage;
 mod texts;
+mod theme;
 mod youtube;
 
 use std::ffi::OsStr;

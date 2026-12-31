@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 
-use image::{DynamicImage, ImageReader, Limits, imageops::FilterType};
+use image::imageops::{self, FilterType};
+use image::{DynamicImage, ImageReader, Limits, Rgba, RgbaImage};
 use ratatui::layout::Size;
 use ratatui_image::Resize;
 use ratatui_image::picker::{Picker, ProtocolType};
@@ -18,6 +19,7 @@ use ratatui_image::sliced::SlicedProtocol;
 use url::Url;
 
 use crate::net;
+use crate::theme::Rgb;
 
 /// Nejvyšší výška obrázku v řádcích.
 pub const MAX_ROWS: usize = 20;
@@ -54,8 +56,8 @@ impl Show {
     pub const ALL: [Self; 3] = [Self::Best, Self::Text, Self::Nothing];
 }
 
-/// Podoba obrázku pro terminál: velikost ve znacích a jestli je ze znaků i složený.
-type Form = ((u16, u16), bool);
+/// Podoba obrázku pro terminál: velikost ve znacích, jestli je ze znaků i složený a pozadí pro průhledná místa.
+type Form = ((u16, u16), bool, Option<Rgb>);
 
 /// Co potřebuje vědět vykreslování stránky.
 pub struct Sizes<'a> {
@@ -138,6 +140,10 @@ pub struct Store {
     /// Zvýší se, když se změní něco, co ovlivňuje rozvržení.
     pub version: u64,
     pub show: Show,
+    /// Vlastní pozadí stránky, když se nekreslí na pozadí terminálu.
+    pub background: Option<Rgb>,
+    /// Pozadí terminálu, pokud ho prozradil.
+    pub terminal: Option<Rgb>,
 }
 
 impl Store {
@@ -166,16 +172,17 @@ impl Store {
                 }
             });
         }
-        let (best, mut text) = (picker.clone(), picker.clone());
+        let (mut best, mut text) = (picker.clone(), picker.clone());
         text.set_protocol_type(ProtocolType::Halfblocks);
         std::thread::spawn(move || {
             for job in encode_rx {
-                let ((width, height), as_text) = job.form;
+                let ((width, height), as_text, background) = job.form;
                 let size = Size::new(width, height);
-                let worker = if as_text { &text } else { &best };
+                let worker = if as_text { &mut text } else { &mut best };
+                worker.set_background_color(background.map(opaque));
                 let resize = Resize::Fit(Some(FilterType::Triangle));
                 let ready =
-                    guard(|| SlicedProtocol::new_with_resize(worker, (*job.data).clone(), size, resize).ok());
+                    guard(|| SlicedProtocol::new_with_resize(worker, flatten(&job.data, background), size, resize).ok());
                 let _ = done_tx.send(Done::Encoded(job.url, job.form, ready.map(Box::new)));
             }
         });
@@ -190,6 +197,8 @@ impl Store {
             waiting: 0,
             version: 0,
             show: Show::Best,
+            background: None,
+            terminal: None,
         }
     }
 
@@ -272,7 +281,10 @@ impl Store {
 
     /// Obrázek připravený k vykreslení. Pokud ještě není, zařídí jeho přípravu.
     pub fn protocol(&mut self, url: &Url, size: (u16, u16)) -> Option<&SlicedProtocol> {
-        let form = (size, self.show == Show::Text);
+        let as_text = self.show == Show::Text;
+        // Ze znaků nejde průhledné místo složit, bez doplněného pozadí by bylo černé.
+        let opaque = as_text || self.protocol_type() == ProtocolType::Halfblocks;
+        let form = (size, as_text, self.background.or(self.terminal.filter(|_| opaque)));
         let Some(Entry::Ready(p)) = self.entries.get_mut(url) else { return None };
         if let hash_map::Entry::Vacant(slot) = p.encoded.entry(form) {
             slot.insert(None);
@@ -309,6 +321,18 @@ impl Store {
             }
         }
     }
+}
+
+fn opaque([r, g, b]: Rgb) -> Rgba<u8> {
+    Rgba([r, g, b, 255])
+}
+
+/// Podloží průhledný obrázek barvou.
+fn flatten(picture: &DynamicImage, background: Option<Rgb>) -> DynamicImage {
+    let Some(color) = background.filter(|_| picture.color().has_alpha()) else { return picture.clone() };
+    let mut flat = RgbaImage::from_pixel(picture.width(), picture.height(), opaque(color));
+    imageops::overlay(&mut flat, picture, 0, 0);
+    DynamicImage::from(flat).to_rgb8().into()
 }
 
 fn font(picker: &Picker) -> (u32, u32) {
@@ -396,6 +420,16 @@ mod tests {
         assert_eq!((natural, small.width(), small.height()), ((1000, 800), 500, 400));
         assert!(decode(&png(16, 16), 400).is_none());
         assert!(decode(b"nesmysl", 400).is_none());
+    }
+
+    #[test]
+    fn transparent_picture_gets_background() {
+        let mut pixels = RgbaImage::from_pixel(2, 1, Rgba([0, 0, 0, 0]));
+        pixels.put_pixel(1, 0, Rgba([10, 20, 30, 255]));
+        let picture = DynamicImage::from(pixels);
+        let flat = flatten(&picture, Some([200, 210, 220]));
+        assert_eq!(flat.as_bytes(), [200, 210, 220, 10, 20, 30]);
+        assert_eq!(flatten(&picture, None), picture);
     }
 
     /// Na skoro průhledných bodech padala v ladicím sestavení kontrola v image-webp (viz Cargo.toml).

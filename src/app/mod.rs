@@ -45,6 +45,7 @@ use crate::session::Session;
 use crate::settings::{Setting, Settings};
 use crate::storage::Paths;
 use crate::texts::t;
+use crate::theme::{self, Appearance};
 
 struct App {
     agent: ureq::Agent,
@@ -85,6 +86,7 @@ struct App {
     area: Rect,
     /// Řádek s panely při posledním kreslení, prázdný při jediném panelu.
     tab_row: Rect,
+    appearance: Appearance,
     /// Terminál umí 24bitové barvy.
     truecolor: bool,
     /// Terminál umí číst snímky videa ze sdílené paměti.
@@ -105,7 +107,8 @@ pub fn run(url: Option<Url>, reader: bool, download_dir: Option<PathBuf>) -> io:
         let _ = ratatui::try_restore();
         io::Error::other((t().cli.terminal_failed)(&e))
     })?;
-    // Dotaz na grafiku musí proběhnout dřív, než začneme číst klávesy.
+    // Dotazy na barvu pozadí a grafiku musí proběhnout dřív, než začneme číst klávesy.
+    let background = theme::terminal_background();
     let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
     let shared_memory = shares_memory(&picker);
     // Ratatui při pádu obnoví terminál, ale o myši a vkládání neví.
@@ -125,6 +128,7 @@ pub fn run(url: Option<Url>, reader: bool, download_dir: Option<PathBuf>) -> io:
         let mut app = App::new(area, picker, Paths::of_user());
         app.reader |= reader;
         app.shared_memory = shared_memory;
+        app.images.terminal = background;
         app.download_dir = download_dir.or(app.download_dir.take());
         app.open_first(url);
         while !app.quit {
@@ -224,10 +228,11 @@ impl App {
             reader: on(Setting::Reader),
             text_video: on(Setting::TextVideo),
             language: settings.get(Setting::Language),
-            settings,
             area,
             tab_row: Rect::ZERO,
+            appearance: Appearance::ALL[settings.get(Setting::Theme)],
             truecolor: truecolor(),
+            settings,
             shared_memory: false,
             redraw: false,
             playback: None,

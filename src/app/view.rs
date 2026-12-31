@@ -15,6 +15,7 @@ use crate::render::{Item, Layout, line_text, render};
 use crate::search::{self, Hit};
 use crate::settings::Setting;
 use crate::texts::{self, t};
+use crate::theme::{self, Appearance, Theme};
 
 const TEXT_WIDTH: u16 = 100;
 /// V režimu čtení jsou řádky kratší, lépe se sledují očima.
@@ -299,6 +300,7 @@ impl App {
             Setting::Images => self.images.show as usize,
             Setting::Wide => self.wide.into(),
             Setting::Reader => self.reader.into(),
+            Setting::Theme => self.appearance as usize,
             Setting::TextVideo => self.text_video.into(),
             Setting::Language => self.language,
             Setting::RestoreTabs => self.restore_tabs.into(),
@@ -335,6 +337,7 @@ impl App {
                 self.fit();
             }
             Setting::Reader => self.toggle_reader(),
+            Setting::Theme => self.appearance = Appearance::ALL[(self.appearance as usize + step) % count],
             Setting::TextVideo => self.text_video = !self.text_video,
             Setting::RestoreTabs => {
                 self.restore_tabs = !self.restore_tabs;
@@ -349,6 +352,21 @@ impl App {
                 self.translate();
             }
         }
+    }
+
+    pub(super) fn theme(&self) -> Theme {
+        Theme::new(self.appearance, self.images.terminal, self.truecolor)
+    }
+
+    /// Přepne světlý a tmavý vzhled do ukončení programu. Ten, který odpovídá terminálu, nechá terminálu i pozadí.
+    pub(super) fn toggle_theme(&mut self) {
+        let light = !self.theme().is_light();
+        self.appearance = match light {
+            _ if light == theme::is_light(self.images.terminal) => Appearance::Terminal,
+            true => Appearance::Light,
+            false => Appearance::Dark,
+        };
+        self.message = Some(if light { t().messages.theme_light } else { t().messages.theme_dark }.into());
     }
 
     /// Promítne změnu jazyka do otevřených stránek. Chybové stránky zůstanou, jak byly, do nového načtení.

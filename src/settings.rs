@@ -14,6 +14,8 @@ pub enum Setting {
     Images,
     Wide,
     Reader,
+    /// Světlý, nebo tmavý vzhled.
+    Theme,
     /// Video skládat vždy ze znaků, i když terminál hlásí, že umí víc.
     TextVideo,
     /// Po spuštění otevřít panely z minula.
@@ -30,10 +32,11 @@ pub enum Setting {
 
 impl Setting {
     /// Pořadí v nabídce.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Images,
         Self::Wide,
         Self::Reader,
+        Self::Theme,
         Self::TextVideo,
         Self::RestoreTabs,
         Self::History,
@@ -52,6 +55,7 @@ impl Setting {
             Self::Images => "images",
             Self::Wide => "wide",
             Self::Reader => "reader",
+            Self::Theme => "theme",
             Self::TextVideo => "text_video",
             Self::RestoreTabs => "restore_tabs",
             Self::History => "history",
@@ -66,6 +70,7 @@ impl Setting {
             Self::Images => t().settings.images.label,
             Self::Wide => t().settings.wide.label,
             Self::Reader => t().settings.reader.label,
+            Self::Theme => t().settings.theme.label,
             Self::TextVideo => t().settings.text_video.label,
             Self::RestoreTabs => t().settings.restore_tabs.label,
             Self::History => t().settings.history.label,
@@ -83,6 +88,8 @@ impl Setting {
             Self::Images => (vec![true.into(), "text".into(), false.into()], &texts.images.values),
             Self::Wide => (vec![false.into(), true.into()], &texts.wide.values),
             Self::Reader => (vec![false.into(), true.into()], &texts.reader.values),
+            // Pořadí odpovídá `Appearance`.
+            Self::Theme => (vec!["auto".into(), "dark".into(), "light".into()], &texts.theme.values),
             Self::TextVideo => (vec![false.into(), true.into()], &texts.text_video.values),
             Self::RestoreTabs => (vec![false.into(), true.into()], &texts.restore_tabs.values),
             // Pořadí odpovídá `Keep`.
@@ -109,6 +116,7 @@ impl Setting {
             Self::Images => Some("zi"),
             Self::Wide => Some("zw"),
             Self::Reader => Some("zr"),
+            Self::Theme => Some("zt"),
             _ => None,
         }
     }
@@ -188,16 +196,16 @@ mod tests {
 
         let ((mut a, warning), (mut b, _)) = (load(), load());
         assert_eq!(warning, None);
-        assert_eq!(values(), [0; 9]);
+        assert_eq!(values(), [0; 10]);
         a.set(Setting::TextVideo, 1).unwrap();
         b.set(Setting::Images, 2).unwrap();
-        assert_eq!(values(), [2, 0, 0, 1, 0, 0, 0, 0, 0]);
+        assert_eq!(values(), [2, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
         b.set(Setting::Images, 1).unwrap();
-        assert_eq!(values(), [1, 0, 0, 1, 0, 0, 0, 0, 0]);
+        assert_eq!(values(), [1, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
 
         // Neznámé klíče mohla uložit novější verze.
         std::fs::write(&path, r#"{"nove": 1, "images": false, "wide": "ano", "reader": true, "language": "en"}"#).unwrap();
-        assert_eq!(values(), [2, 0, 1, 0, 0, 0, 0, 0, 2]);
+        assert_eq!(values(), [2, 0, 1, 0, 0, 0, 0, 0, 0, 2]);
         a.set(Setting::Reader, 0).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().contains("nove"));
 

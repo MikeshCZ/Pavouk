@@ -51,6 +51,7 @@ Click an image to enlarge it.
 - reader mode, which shows only the text of an article without the rest of the page
 - loading a page including JavaScript through headless Firefox
 - a settings menu that remembers your choices for the next start
+- light and dark theme that adapts to the terminal by itself
 - interface in Czech and English
 - printing a page as plain text (`--dump`)
 
@@ -200,6 +201,7 @@ The same overview is shown in the program with `?` or `F1`. The shortcuts are ba
 | `gi` | history of visited pages |
 | `zi` | images on, made of characters, or off |
 | `zw` | change the text width |
+| `zt` | switch between the light and dark theme |
 | `S` | settings |
 | `C` `C` | delete all stored cookies (the second press confirms) |
 | `q`, `:q` | quit, asks first when a download is running or several tabs are open that will not be restored |
@@ -218,6 +220,7 @@ The `S` key opens a menu with the main settings. Pick a row with the arrows, cha
 | Images | on | made of characters, off | `zi` |
 | Text width | up to 100 characters | whole window | `zw` |
 | Reader mode | off | on | `zr` |
+| Theme | same as terminal | dark, light | `zt` |
 | Video in terminal | automatic | made of characters | |
 | Restore tabs | off | on | |
 | History | one year | one month, off, no limit | |
@@ -225,9 +228,11 @@ The `S` key opens a menu with the main settings. Pick a row with the arrows, cha
 | Download to | the system folder for downloads | any folder | |
 | Language | same as system | Čeština, English | |
 
-A change in the menu applies at once and is kept for the next start. The `zi`, `zw` and `zr` keys only last until you quit.
+A change in the menu applies at once and is kept for the next start. The `zi`, `zw`, `zr` and `zt` keys only last until you quit.
 
 Images “made of characters” are coarser, but they work in every terminal. They are useful when the real ones look wrong. A terminal without graphics always makes them of characters, so the menu does not offer this option there.
+
+With **Theme** set to “same as terminal”, Pavouk asks the terminal for its background color on start, picks text colors to match and leaves the background alone. A change made in the terminal while Pavouk runs only shows after you restart Pavouk. If the terminal does not answer, the `COLORFGBG` variable decides, and without it the background is taken as dark. The dark and light themes color the background too, so they work in any terminal. The players and `tdf` have their own colors.
 
 If a video does not show or the picture is broken, set **Video in terminal** to “made of characters”. `mpv` then runs with `--vo=tct`, which works in every terminal, and audio plays without a window. The automatic output depends on the terminal: `--vo=kitty,tct`, `--vo=sixel,tct`, or just `--vo=tct`.
 
