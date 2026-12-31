@@ -1,3 +1,5 @@
+<a href="https://www.buymeacoffee.com/michalsara" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-red.png" alt="Buy Me A Coffee" width="217" height="60"></a>
+
 <p align="center">
   <img src="assets/logo-8bit-napis.png" alt="Logo Pavouka" width="432">
 </p>
@@ -349,3 +351,9 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 Copyright (C) 2026 Michal Šára
 
 Pavouk je svobodný software pod licencí [GPL-3.0](LICENSE). Licence použitých knihoven vypíše `pavouk --license`; jejich seznam vzniká sám při každém sestavení.
+
+## 🧑‍💻 Autor
+
+- [Více o autorovi](https://www.michalsara.cz)
+
+## ☕ Pokud se ti tento repozitář líbí, můžeš **[mi koupit kafe](https://www.buymeacoffee.com/michalsara)**. Díky!

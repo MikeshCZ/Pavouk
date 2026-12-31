@@ -74,6 +74,8 @@ fn license() -> String {
 /// README zabalené v programu. Soubory z repozitáře nahradí jejich zabalené podoby.
 fn readme() -> String {
     let text = t().pages.readme;
+    // Tlačítko před logem by se stahovalo z cizího serveru. Stejný odkaz je i na konci.
+    let text = text.find("<p ").map_or(text, |logo| &text[logo..]);
     // Snímky obrazovky v programu nejsou a kdo čte README tady, vidí Pavouka na vlastní oči.
     let (before, rest) = text.split_once(t().pages.readme_gallery).unwrap_or((text, ""));
     let after = rest.find("\n## ").map_or("", |at| &rest[at + 1..]);
@@ -235,6 +237,7 @@ mod tests {
             }
             let html = readme();
             assert!(html.contains("about:napis") && !html.contains("assets/"));
+            assert!(!html.contains("src=\"http"), "vnitřní stránka nemá nic stahovat");
             assert!(!html.contains("assets/screen") && html.matches("<h2>").count() >= 7);
         });
     }

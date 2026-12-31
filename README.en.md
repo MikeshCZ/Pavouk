@@ -1,3 +1,5 @@
+<a href="https://www.buymeacoffee.com/michalsara" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-red.png" alt="Buy Me A Coffee" width="217" height="60"></a>
+
 <p align="center">
   <img src="assets/logo-8bit-napis.png" alt="Pavouk logo" width="432">
 </p>
@@ -304,3 +306,9 @@ The code is commented in Czech. The [Czech README](README.md) describes the indi
 Copyright (C) 2026 Michal Šára
 
 Pavouk is free software under the [GPL-3.0](LICENSE) license. `pavouk --license` prints the licenses of the libraries it uses; the list is made automatically with every build.
+
+## 🧑‍💻 Author
+
+- [More about the author](https://www.michalsara.cz)
+
+## ☕ If you like this repository, you can **[buy me a coffee](https://www.buymeacoffee.com/michalsara)**. Thanks!
