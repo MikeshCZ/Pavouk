@@ -113,13 +113,12 @@ impl App {
 
     fn key_normal(&mut self, key: KeyEvent) {
         self.message = None;
-        let clearing = std::mem::take(&mut self.clearing);
-        let resending = std::mem::take(&mut self.resending);
+        let unconfirmed = self.unconfirmed.take();
         let Some(name) = keys::name(key) else { return };
         if let KeyCode::Char(first) = key.code && name.len() == 1 && keys::is_prefix(first) {
             self.mode = Mode::Prefix(first);
         } else if let Some(action) = keys::action(&name) {
-            self.act(action, clearing, resending);
+            self.act(action, unconfirmed == Some(action));
         }
     }
 
@@ -131,13 +130,13 @@ impl App {
             return;
         }
         match keys::action(&format!("{first}{second}")) {
-            Some(action) => self.act(action, false, false),
+            Some(action) => self.act(action, false),
             None => self.message = Some(format!("Zkratka {first}{second} tu není")),
         }
     }
 
-    /// Provede akci. `clearing` a `resending` znamenají, že minulý stisk žádal o její potvrzení.
-    fn act(&mut self, action: Action, clearing: bool, resending: bool) {
+    /// Provede akci. Nebezpečné jen požádají o potvrzení, dokud nejsou `confirmed` druhým stiskem.
+    fn act(&mut self, action: Action, confirmed: bool) {
         let view = self.tabs.view_mut();
         let page = view.step();
         match action {
@@ -182,8 +181,8 @@ impl App {
             Action::Back => self.history(true),
             Action::Forward => self.history(false),
             Action::Home => self.navigate(about("home"), Nav::Push),
-            Action::Reload if view.page.request.post.is_some() && !resending => {
-                self.resending = true;
+            Action::Reload if view.page.request.post.is_some() && !confirmed => {
+                self.unconfirmed = Some(action);
                 self.message = Some("Stránka vznikla odesláním formuláře. Odeslat ho znovu? Potvrď dalším r".into());
             }
             Action::Reload => {
@@ -218,14 +217,14 @@ impl App {
             Action::Wide => self.step(Setting::Wide, true),
             Action::Reader => self.step(Setting::Reader, true),
             Action::Settings => self.mode = Mode::Settings { index: 0 },
-            Action::ClearCookies if clearing => {
+            Action::ClearCookies if confirmed => {
                 self.message = Some(match self.cookies.clear(&self.agent) {
                     Ok(()) => "Cookies smazány".into(),
                     Err(e) => format!("Cookies se nepodařilo smazat: {e}"),
                 });
             }
             Action::ClearCookies => {
-                self.clearing = true;
+                self.unconfirmed = Some(action);
                 self.message = Some("Smazat všechny cookies a odhlásit se ze všech webů? Potvrď znovu C".into());
             }
         }

@@ -29,6 +29,7 @@ use crate::bookmarks::Bookmarks;
 use crate::cookies::Cookies;
 use crate::images::{self, Show, Store};
 use crate::js;
+use crate::keys::Action;
 use crate::net::{self, Request, Response};
 use crate::pages::{about, internal_page};
 use crate::player::{self, Playback};
@@ -40,10 +41,8 @@ struct App {
     agent: ureq::Agent,
     images: Store,
     cookies: Cookies,
-    /// Smazání cookies čeká na potvrzení druhým stiskem.
-    clearing: bool,
-    /// Opakované odeslání formuláře čeká na potvrzení druhým stiskem.
-    resending: bool,
+    /// Akce, která čeká na potvrzení druhým stiskem.
+    unconfirmed: Option<Action>,
     tabs: Tabs,
     mode: Mode,
     message: Option<String>,
@@ -173,8 +172,7 @@ impl App {
             tabs: Tabs::new(Tab::new(View::new(page, Look { width: 80, reader_width: 80, reader: false, height: 1 }, &images))),
             images,
             cookies,
-            clearing: false,
-            resending: false,
+            unconfirmed: None,
             mode: Mode::Normal,
             message,
             firefox: None,

@@ -126,10 +126,78 @@ fn work(rx: Receiver<Job>) {
     }
 }
 
+fn not_prepared(e: std::io::Error) -> String {
+    format!("Firefox se nepodařilo připravit: {e}")
+}
+
+/// Připraví složku s jednorázovým profilem.
+fn create_profile() -> Result<PathBuf, String> {
+    let dirs = storage::dirs().ok_or("Neznámý domovský adresář")?;
+    storage::remove_stale(dirs.cache_dir(), "firefox-");
+    let profile = dirs.cache_dir().join(format!("firefox-{}", std::process::id()));
+    let downloads = profile.join("downloads");
+    std::fs::create_dir_all(&downloads).map_err(not_prepared)?;
+    let dir = json!(downloads.to_string_lossy());
+    let prefs = format!("{PREFS}user_pref(\"browser.download.dir\", {dir});\n");
+    std::fs::write(profile.join("user.js"), prefs).map_err(not_prepared)?;
+    Ok(profile)
+}
+
+fn connect(address: &str) -> Result<WebSocket<TcpStream>, String> {
+    let fail = |e: String| format!("K Firefoxu se nepodařilo připojit: {e}");
+    let stream = TcpStream::connect(address).map_err(|e| fail(e.to_string()))?;
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+    stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(not_prepared)?;
+    let (socket, _) = tungstenite::client(format!("ws://{address}/session"), stream).map_err(|e| fail(e.to_string()))?;
+    // Krátké čekání při čtení, aby šlo načítání kdykoli zrušit.
+    socket.get_ref().set_read_timeout(Some(TICK)).map_err(not_prepared)?;
+    Ok(socket)
+}
+
 /// Proces s jednorázovým profilem. Při zahození se ukončí a profil se smaže.
 struct Process {
     child: Child,
     profile: PathBuf,
+}
+
+impl Process {
+    fn start(profile: PathBuf) -> Result<Self, String> {
+        let mut command = Command::new(platform::firefox_program());
+        command
+            .args(["--headless", "--no-remote", "--remote-debugging-port=0", "--profile"])
+            .arg(&profile)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        platform::isolate_firefox(&mut command, &profile).map_err(not_prepared)?;
+        let child = command.spawn().map_err(|e| {
+            let _ = std::fs::remove_dir_all(&profile);
+            if e.kind() == ErrorKind::NotFound { "Firefox není nainstalovaný".to_string() } else { not_prepared(e) }
+        })?;
+        Ok(Self { child, profile })
+    }
+
+    /// Počká, až Firefox oznámí, na jaké adrese poslouchá.
+    fn address(&mut self, cancel: &AtomicBool, deadline: Instant) -> Result<String, String> {
+        // Výstup je nutné číst pořád, jinak by se Firefox zasekl na plné rouře.
+        let stderr = self.child.stderr.take().ok_or("Chybí výstup Firefoxu")?;
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).split(b'\n').map_while(Result::ok) {
+                let line = String::from_utf8_lossy(&line);
+                if let Some((_, address)) = line.split_once("WebDriver BiDi listening on ws://") {
+                    let _ = tx.send(address.trim().to_string());
+                }
+            }
+        });
+        loop {
+            match rx.recv_timeout(TICK) {
+                Ok(address) => return Ok(address),
+                Err(RecvTimeoutError::Disconnected) => return Err("Firefox se nepodařilo spustit".into()),
+                Err(RecvTimeoutError::Timeout) => check(cancel, deadline)?,
+            }
+        }
+    }
 }
 
 impl Drop for Process {
@@ -155,62 +223,10 @@ struct Firefox {
 
 impl Firefox {
     fn start(cancel: &AtomicBool) -> Result<Self, String> {
-        let fail = |e: std::io::Error| format!("Firefox se nepodařilo připravit: {e}");
-        let cache = storage::dirs()
-            .ok_or("Neznámý domovský adresář")?
-            .cache_dir()
-            .to_path_buf();
-        storage::remove_stale(&cache, "firefox-");
-        let profile = cache.join(format!("firefox-{}", std::process::id()));
-        let downloads = profile.join("downloads");
-        std::fs::create_dir_all(&downloads).map_err(fail)?;
-        let dir = json!(downloads.to_string_lossy());
-        let prefs = format!("{PREFS}user_pref(\"browser.download.dir\", {dir});\n");
-        std::fs::write(profile.join("user.js"), prefs).map_err(fail)?;
-
-        let mut command = Command::new(platform::firefox_program());
-        command
-            .args(["--headless", "--no-remote", "--remote-debugging-port=0", "--profile"])
-            .arg(&profile)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-        platform::isolate_firefox(&mut command, &profile).map_err(fail)?;
-        let child = command.spawn().map_err(|e| {
-            let _ = std::fs::remove_dir_all(&profile);
-            if e.kind() == ErrorKind::NotFound { "Firefox není nainstalovaný".to_string() } else { fail(e) }
-        })?;
-        let mut process = Process { child, profile };
-
-        // Výstup je nutné číst pořád, jinak by se Firefox zasekl na plné rouře.
-        let stderr = process.child.stderr.take().ok_or("Chybí výstup Firefoxu")?;
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stderr).split(b'\n').map_while(Result::ok) {
-                let line = String::from_utf8_lossy(&line);
-                if let Some((_, address)) = line.split_once("WebDriver BiDi listening on ws://") {
-                    let _ = tx.send(address.trim().to_string());
-                }
-            }
-        });
+        let mut process = Process::start(create_profile()?)?;
         let deadline = Instant::now() + START_TIMEOUT;
-        let address = loop {
-            match rx.recv_timeout(TICK) {
-                Ok(address) => break address,
-                Err(RecvTimeoutError::Disconnected) => return Err("Firefox se nepodařilo spustit".into()),
-                Err(RecvTimeoutError::Timeout) => check(cancel, deadline)?,
-            }
-        };
-
-        let connect = |e: String| format!("K Firefoxu se nepodařilo připojit: {e}");
-        let stream = TcpStream::connect(&address).map_err(|e| connect(e.to_string()))?;
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
-        stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(fail)?;
-        let (socket, _) =
-            tungstenite::client(format!("ws://{address}/session"), stream).map_err(|e| connect(e.to_string()))?;
-        // Krátké čekání při čtení, aby šlo načítání kdykoli zrušit.
-        socket.get_ref().set_read_timeout(Some(TICK)).map_err(fail)?;
-        let mut firefox = Self { socket, process, next_id: 0, broken: false };
+        let address = process.address(cancel, deadline)?;
+        let mut firefox = Self { socket: connect(&address)?, process, next_id: 0, broken: false };
         let caps = json!({"capabilities": {"alwaysMatch": {"unhandledPromptBehavior": {"default": "dismiss"}}}});
         firefox.call("session.new", caps, cancel, deadline)?;
         Ok(firefox)

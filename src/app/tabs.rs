@@ -195,7 +195,7 @@ impl App {
     fn change_tab(&mut self, change: impl FnOnce(&mut Tabs)) {
         self.mode = Mode::Normal;
         self.message = None;
-        self.redraw |= !self.tabs.view().layout.pictures.is_empty();
+        self.replace_pictures();
         self.images.new_page();
         change(&mut self.tabs);
         self.fit();
@@ -241,7 +241,7 @@ impl App {
         if !keep {
             self.mode = Mode::Normal;
         }
-        self.redraw |= !self.tabs.view().layout.pictures.is_empty();
+        self.replace_pictures();
         self.images.new_page();
         let look = self.look();
         self.tabs.current_mut().show(page, nav, look, &self.images);

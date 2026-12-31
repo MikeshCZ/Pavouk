@@ -258,7 +258,7 @@ impl App {
 
     fn toggle_reader(&mut self) {
         self.reader = !self.reader;
-        self.redraw |= !self.tabs.view().layout.pictures.is_empty();
+        self.replace_pictures();
         self.fit();
         self.message = Some(match (self.reader, self.tabs.view().article.is_some()) {
             (true, true) => "Režim čtení zapnutý",
@@ -293,7 +293,7 @@ impl App {
                 if show == Show::Text && self.text_only() {
                     show = next(show);
                 }
-                self.redraw |= !self.tabs.view().layout.pictures.is_empty();
+                self.replace_pictures();
                 self.images.show = show;
                 self.images.version += 1;
                 self.message = Some(format!("Obrázky {}", setting.value(show as usize)));
@@ -306,6 +306,11 @@ impl App {
             Setting::Reader => self.toggle_reader(),
             Setting::TextVideo => self.text_video = !self.text_video,
         }
+    }
+
+    /// Obrázky na obrazovce se změní. Terminál se proto musí překreslit celý, jinak by po nich mohly zůstat zbytky.
+    pub(super) fn replace_pictures(&mut self) {
+        self.redraw |= !self.tabs.view().layout.pictures.is_empty();
     }
 
     /// Přizpůsobí stránku současnému oknu a nastavení a řekne si o obrázky, které na ní chybí.

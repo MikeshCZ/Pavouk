@@ -72,62 +72,8 @@ pub fn fetch(agent: &ureq::Agent, req: &Request, documents: bool, cancel: &Atomi
 }
 
 fn fetch_http(agent: &ureq::Agent, req: &Request, documents: bool, cancel: &AtomicBool) -> Result<Response, String> {
-    let accept = "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5";
-    let lang = "cs,en;q=0.7";
     let limit = if documents { PDF_TIMEOUT } else { TIMEOUT };
-    let send = |target: &Url, post: Option<&Vec<(String, String)>>| match post {
-        None => agent
-            .get(target.as_str())
-            .config()
-            .timeout_global(limit)
-            .timeout_connect(TIMEOUT)
-            .timeout_recv_response(TIMEOUT)
-            .timeout_per_read(TIMEOUT)
-            .build()
-            .header("Accept", accept)
-            .header("Accept-Language", lang)
-            .call(),
-        Some(fields) => agent
-            .post(target.as_str())
-            .config()
-            .timeout_global(limit)
-            .timeout_connect(TIMEOUT)
-            .timeout_recv_response(TIMEOUT)
-            .timeout_per_read(TIMEOUT)
-            .max_redirects(0)
-            .max_redirects_will_error(false)
-            .build()
-            .header("Accept", accept)
-            .header("Accept-Language", lang)
-            .send_form(fields.iter().map(|(k, v)| (k.as_str(), v.as_str()))),
-    };
-    let (mut target, mut post) = (req.url.clone(), req.post.as_ref());
-    let mut redirects = 0;
-    let mut res = loop {
-        let fragment = target.fragment().map(str::to_string);
-        target.set_fragment(None);
-        let res = send(&target, post).map_err(|e| format!("Stránku se nepodařilo načíst: {e}"))?;
-        target.set_fragment(fragment.as_deref());
-        // Přesměrování po GET vyřídil už ureq. Odeslaný formulář ale zopakovat neumí, a to kódy 307 a 308 vyžadují.
-        let Some(next) = post.and_then(|_| redirect(&res, &target)) else { break res };
-        let next = next?;
-        redirects += 1;
-        if redirects > MAX_REDIRECTS {
-            return Err("Stránku se nepodařilo načíst: příliš mnoho přesměrování".into());
-        }
-        if cancel.load(Ordering::Relaxed) {
-            return Err("Načítání zrušeno".into());
-        }
-        if !matches!(res.status().as_u16(), 307 | 308) {
-            post = None;
-        }
-        target = next;
-    };
-
-    let mut url = Url::parse(&res.get_uri().to_string()).unwrap_or_else(|_| target.clone());
-    if url.fragment().is_none() {
-        url.set_fragment(target.fragment());
-    }
+    let (mut res, url) = follow(agent, req, limit, cancel)?;
     let status = res.status().as_u16();
     let content_type = res
         .headers()
@@ -152,8 +98,67 @@ fn fetch_http(agent: &ureq::Agent, req: &Request, documents: bool, cancel: &Atom
     Ok(Response { html: to_html(&body, &content_type, &url), url, status, pdf: None })
 }
 
+type HttpResponse = ureq::http::Response<ureq::Body>;
+
+/// Odešle požadavek a dojde až na konec přesměrování. Vrací i konečnou adresu s kotvou.
+fn follow(agent: &ureq::Agent, req: &Request, limit: Option<Duration>, cancel: &AtomicBool) -> Result<(HttpResponse, Url), String> {
+    let (mut target, mut post) = (req.url.clone(), req.post.as_deref());
+    let mut redirects = 0;
+    let res = loop {
+        let fragment = target.fragment().map(str::to_string);
+        target.set_fragment(None);
+        let res = send(agent, &target, post, limit).map_err(|e| format!("Stránku se nepodařilo načíst: {e}"))?;
+        target.set_fragment(fragment.as_deref());
+        // Přesměrování po GET vyřídil už ureq. Odeslaný formulář ale zopakovat neumí, a to kódy 307 a 308 vyžadují.
+        let Some(next) = post.and_then(|_| redirect(&res, &target)) else { break res };
+        let next = next?;
+        redirects += 1;
+        if redirects > MAX_REDIRECTS {
+            return Err("Stránku se nepodařilo načíst: příliš mnoho přesměrování".into());
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Načítání zrušeno".into());
+        }
+        if !matches!(res.status().as_u16(), 307 | 308) {
+            post = None;
+        }
+        target = next;
+    };
+    let mut url = Url::parse(&res.get_uri().to_string()).unwrap_or_else(|_| target.clone());
+    if url.fragment().is_none() {
+        url.set_fragment(target.fragment());
+    }
+    Ok((res, url))
+}
+
+/// Odešle jeden požadavek, s `post` jako formulář.
+fn send(agent: &ureq::Agent, url: &Url, post: Option<&[(String, String)]>, limit: Option<Duration>) -> Result<HttpResponse, ureq::Error> {
+    match post {
+        None => prepare(agent.get(url.as_str()), limit).call(),
+        Some(fields) => prepare(agent.post(url.as_str()), limit)
+            .config()
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .build()
+            .send_form(fields.iter().map(|(k, v)| (k.as_str(), v.as_str()))),
+    }
+}
+
+/// Časové limity a hlavičky společné všem stránkám.
+fn prepare<Body>(request: ureq::RequestBuilder<Body>, limit: Option<Duration>) -> ureq::RequestBuilder<Body> {
+    request
+        .config()
+        .timeout_global(limit)
+        .timeout_connect(TIMEOUT)
+        .timeout_recv_response(TIMEOUT)
+        .timeout_per_read(TIMEOUT)
+        .build()
+        .header("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5")
+        .header("Accept-Language", "cs,en;q=0.7")
+}
+
 /// Kam odpověď na formulář přesměrovává, pokud vůbec. Bez vlastní kotvy zůstává ta původní.
-fn redirect(res: &ureq::http::Response<ureq::Body>, from: &Url) -> Option<Result<Url, String>> {
+fn redirect(res: &HttpResponse, from: &Url) -> Option<Result<Url, String>> {
     let status = res.status().as_u16();
     if !matches!(status, 301 | 302 | 303 | 307 | 308) {
         return None;
