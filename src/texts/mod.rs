@@ -227,6 +227,7 @@ pub struct Settings {
     pub wide: Choices<2>,
     pub reader: Choices<2>,
     pub text_video: Choices<2>,
+    pub restore_tabs: Choices<2>,
     pub download_dir: Text,
     /// Jméno i jazyky musí poznat i ten, kdo nerozumí tomu současnému.
     pub language: Choices<3>,
@@ -236,6 +237,7 @@ pub struct Settings {
     pub images_nothing: Text,
     pub wide_hint: Text,
     pub reader_hint: Text,
+    pub restore_tabs_hint: Text,
     pub download_dir_hint: Text,
     pub language_hint: Text,
     /// Doplní se přepínač pro `mpv`.
@@ -383,6 +385,8 @@ pub struct Storage {
     pub cookies_nowhere: Text,
     pub cookies_not_loaded: Fill,
     pub cookies_not_saved: Fill,
+    pub tabs_not_loaded: Fill,
+    pub tabs_not_saved: Fill,
     pub settings_not_loaded: Fill,
     pub settings_not_saved: Fill,
     pub settings_damaged: Fill,

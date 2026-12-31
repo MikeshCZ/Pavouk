@@ -35,7 +35,7 @@ impl Drop for Tester {
 
 fn start(dir: &Path) -> App {
     let file = |name: &str| Some(dir.join(name));
-    let paths = Paths { bookmarks: file("bookmarks.tsv"), cookies: file("cookies.json"), settings: file("settings.json"), downloads: file("stazene") };
+    let paths = Paths { bookmarks: file("bookmarks.tsv"), cookies: file("cookies.json"), settings: file("settings.json"), downloads: file("stazene"), session: file("session.json") };
     App::new(Rect::new(1, 1, WIDTH - 2, HEIGHT - 2), Picker::halfblocks(), paths)
 }
 
@@ -464,10 +464,10 @@ fn switches_language() {
 
     // Vejde se i text, který je v angličtině delší.
     t.press("S");
-    for _ in 0..6 {
+    for _ in 0..7 {
         let screen = t.screen();
         // Cesta ke složce se vejít nemusí.
-        assert!(!screen.lines().skip(7).take(11).any(|l| l.contains('…') && !l.contains("Download to")), "{screen}");
+        assert!(!screen.lines().skip(6).take(13).any(|l| l.contains('…') && !l.contains("Download to")), "{screen}");
         t.press("j");
     }
     t.key(KeyCode::Left, KeyModifiers::NONE);
@@ -788,13 +788,13 @@ fn changes_download_folder() {
     let (url, _) = serve("200 OK\r\nContent-Length: 5", b"obsah");
     let mut t = Tester::with_page("download-folder", &format!("<title>A</title><a href='{url}a.zip'>zip</a>"));
     let default = t.dir.join("stazene");
-    t.press("Sjjjj");
+    t.press("Sjjjjj");
     let screen = t.screen();
     assert!(screen.contains("Stahovat do") && screen.contains("/stazene ") && screen.contains("Enter změní složku"), "{screen}");
     // Šipky tu nemají co přepínat. Esc psaní zruší a zůstane v nabídce.
     t.key(KeyCode::Right, KeyModifiers::NONE);
     t.press("\nx\x1b");
-    assert_eq!(t.app.settings_index(), Some(4));
+    assert_eq!(t.app.settings_index(), Some(5));
     assert_eq!(t.app.download_dir.as_ref(), Some(&default));
 
     let write = |t: &mut Tester, text: &str| {
@@ -817,8 +817,135 @@ fn changes_download_folder() {
     t.press("\x1b\tgd");
     t.finish_downloads();
     assert_eq!((t.downloaded("jiná složka"), t.downloaded("stazene")), (vec!["a.zip".to_string()], vec![]));
-    t.press("Sjjjj");
+    t.press("Sjjjjj");
     write(&mut t, "");
     assert_eq!((t.message(), t.app.download_dir.as_ref()), ("", Some(&default)));
     assert_eq!(start(&t.dir).download_dir, Some(default));
+}
+
+/// Zapne obnovování panelů v nabídce nastavení.
+fn restore_tabs(t: &mut Tester) {
+    t.press("Sjjjj\n");
+    assert!(t.screen().contains("Obnovit panely      zapnuté"), "{}", t.screen());
+    t.press("\x1b");
+}
+
+impl Tester {
+    /// Ukončí program a spustí ho znovu nad stejnými daty.
+    fn restart(&mut self, url: Option<Url>) {
+        self.app.save_tabs().unwrap();
+        self.app.session = None;
+        self.app = start(&self.dir);
+        self.app.open_first(url);
+    }
+
+    fn titles(&self) -> Vec<String> {
+        self.app.tabs.iter().map(|t| t.title().to_string()).collect()
+    }
+}
+
+#[test]
+fn restores_tabs() {
+    let mut t = Tester::with_page("restore", &long("A"));
+    t.write("b.html", &long("B"));
+    t.press("jjjjj");
+    let b = Request::get(t.url("b.html"));
+    t.app.open_tab(b, false);
+    t.wait();
+    t.press("jjjOabout:help\n");
+    // Bez zapnutého nastavení se nic neukládá a dotaz při ukončení zůstává.
+    t.app.save_tabs().unwrap();
+    assert!(!t.dir.join("session.json").exists());
+    t.press("q");
+    assert!(!t.app.quit);
+    t.press("\n");
+    restore_tabs(&mut t);
+    t.press("gTq");
+    assert!(t.app.quit, "panely se vrátí, není se na co ptát");
+
+    t.restart(None);
+    assert_eq!((t.titles(), t.app.tabs.index()), (vec!["A".into(), "B".into(), "Nápověda".into()], 1));
+    // Načítá se jen panel na obrazovce.
+    let loading = |t: &Tester| t.app.tabs.iter().map(|t| t.loading.is_some()).collect::<Vec<_>>();
+    assert_eq!(loading(&t), [false, true, false]);
+    t.wait();
+    assert_eq!((t.title(), t.scroll()), ("B", 3));
+    assert!(t.view().page.html.html().contains("řádek 50"));
+    // Nenačtený panel se uloží tak, jak byl, i po zrušeném načítání.
+    t.press(",\x1b");
+    assert_eq!((loading(&t), t.message()), (vec![false; 3], "Načítání zrušeno"));
+    t.press("j");
+    t.restart(None);
+    assert_eq!((t.titles().len(), t.app.tabs.index()), (3, 0));
+    t.press("\x1br");
+    assert_eq!(loading(&t), [true, false, false], "klávesa r to zkusí znovu");
+    t.wait();
+    assert_eq!((t.title(), t.scroll()), ("A", 5));
+    t.press(",");
+    assert_eq!(t.title(), "Nápověda");
+
+    // Po vypnutí se uložené panely smažou.
+    t.press("Sjjjj\n\x1bq");
+    assert!(!t.app.quit);
+    t.app.save_tabs().unwrap();
+    assert!(!t.dir.join("session.json").exists());
+}
+
+#[test]
+fn restored_tab_survives_failure() {
+    let mut t = Tester::with_page("restore-fail", &long("A"));
+    restore_tabs(&mut t);
+    t.press("jjjj");
+    std::fs::remove_file(t.dir.join("a.html")).unwrap();
+    for _ in 0..2 {
+        t.restart(None);
+        t.wait();
+        assert!(t.screen().contains("Stránku se nepodařilo načíst"));
+        assert_eq!(t.titles(), ["A"], "na liště zůstává původní název");
+    }
+    t.write("a.html", &long("A"));
+    t.press("r");
+    t.wait();
+    assert_eq!((t.title(), t.scroll()), ("A", 4));
+    // Od načtení se pamatuje skutečný stav.
+    t.press("j");
+    t.restart(None);
+    t.wait();
+    assert_eq!(t.scroll(), 5);
+}
+
+#[test]
+fn other_runs_keep_saved_tabs() {
+    let mut t = Tester::with_page("restore-other", "<title>A</title>");
+    restore_tabs(&mut t);
+    t.write("b.html", "<title>B</title>");
+    let b = t.url("b.html");
+
+    // Druhý Pavouk vedle prvního začne domovskou stránkou, nic neukládá a před ukončením se ptá.
+    t.app.save_tabs().unwrap();
+    let mut second = Tester { app: start(&t.dir), dir: t.dir.join("second") };
+    second.app.open_first(None);
+    assert_eq!(second.titles(), ["Pavouk"]);
+    second.press("Oabout:help\nq");
+    assert!(!second.app.quit && second.screen().contains("více panelů"));
+    drop(t.app.session.take());
+    second.app.save_tabs().unwrap();
+    drop(second);
+
+    // Spuštění s adresou otevře jen ji a uložené panely nechá na příště.
+    t.restart(Some(b));
+    t.wait();
+    assert_eq!(t.titles(), ["B"]);
+    t.press("Oabout:help\nq");
+    assert!(!t.app.quit);
+    t.press("\n");
+    t.restart(None);
+    t.wait();
+    assert_eq!(t.titles(), ["A"]);
+
+    std::fs::write(t.dir.join("session.json"), "nesmysl").unwrap();
+    t.app.session = None;
+    t.app = start(&t.dir);
+    t.app.open_first(None);
+    assert!(t.message().starts_with("Panely z minula nejdou obnovit: ") && t.title() == "Pavouk", "{}", t.message());
 }

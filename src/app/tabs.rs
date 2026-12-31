@@ -12,6 +12,7 @@ use crate::net::{self, Request};
 use crate::page::Page;
 use crate::pages::{about, internal_page};
 use crate::render::Item;
+use crate::session::{SavedTab, SavedTabs};
 use crate::texts::t;
 
 const MAX_HISTORY: usize = 30;
@@ -30,6 +31,8 @@ pub(super) struct Loading {
     pub(super) nav: Nav,
     pub(super) since: Instant,
     pub(super) cancel: Arc<AtomicBool>,
+    /// Panel z minulého spuštění, který se takhle obnovuje.
+    pub(super) restored: Option<SavedTab>,
 }
 
 impl Drop for Loading {
@@ -43,15 +46,60 @@ pub(super) struct Tab {
     back: Vec<View>,
     forward: Vec<View>,
     pub(super) loading: Option<Loading>,
+    /// Panel z minulého spuštění, který se teprve načte. Do té doby je v něm prázdná stránka.
+    pub(super) pending: Option<SavedTab>,
 }
 
 impl Tab {
     pub(super) fn new(view: View) -> Self {
-        Self { view, back: Vec::new(), forward: Vec::new(), loading: None }
+        Self { view, back: Vec::new(), forward: Vec::new(), loading: None, pending: None }
+    }
+
+    pub(super) fn restored(view: View, saved: SavedTab) -> Self {
+        Self { pending: Some(saved), ..Self::new(view) }
+    }
+
+    /// Zruší načítání. Obnovovaný panel zůstane připravený na další pokus.
+    pub(super) fn stop(&mut self) -> bool {
+        let Some(mut loading) = self.loading.take() else { return false };
+        self.pending = loading.restored.take().or(self.pending.take());
+        true
+    }
+
+    /// Posune obnovenou stránku přibližně tam, kde byla.
+    pub(super) fn settle(&mut self, saved: &SavedTab) {
+        let lines = self.view.layout.lines.len();
+        let line = if saved.lines == lines { saved.line } else { saved.line.saturating_mul(lines) / saved.lines.max(1) };
+        self.view.scroll_to(line);
+    }
+
+    /// Co si o panelu pamatovat pro další spuštění. Prázdný panel nic.
+    fn saved(&self) -> Option<SavedTab> {
+        let page = &self.view.page;
+        let blank = page.url.as_str() == "about:blank";
+        match &self.loading {
+            Some(l) if l.restored.is_some() => return l.restored.clone(),
+            Some(l) if blank => {
+                return Some(SavedTab { url: l.request.url.clone(), title: String::new(), js: l.request.js, line: 0, lines: 0 });
+            }
+            _ => {}
+        }
+        if self.pending.is_some() {
+            return self.pending.clone();
+        }
+        // Odeslaný formulář se nezopakuje, obnoví se jen adresa, na kterou vedl.
+        (!blank).then(|| SavedTab {
+            url: page.url.clone(),
+            title: page.title.clone(),
+            js: page.request.js,
+            line: self.view.scroll,
+            lines: self.view.layout.lines.len(),
+        })
     }
 
     pub(super) fn show(&mut self, page: Page, nav: Nav, look: Look, images: &Store) {
         let same = nav == Nav::Replace && page.url == self.view.page.url;
+        self.pending = None;
         let scroll = self.view.scroll;
         let old = std::mem::replace(&mut self.view, View::new(page, look, images));
         if nav == Nav::Push {
@@ -77,8 +125,14 @@ impl Tab {
     }
 
     pub(super) fn title(&self) -> &str {
+        let named = |saved: &'_ SavedTab| !saved.title.is_empty();
+        let restored = self.loading.as_ref().map_or(&self.pending, |l| &l.restored);
+        if let Some(saved) = restored.as_ref().filter(|s| named(s)) {
+            return &saved.title;
+        }
         match &self.loading {
             Some(l) => l.request.url.host_str().unwrap_or(t().screen.loading_tab),
+            None if self.pending.is_some() => self.pending.as_ref().map_or("", |saved| saved.url.as_str()),
             None if self.view.page.title.is_empty() => self.view.page.url.as_str(),
             None => &self.view.page.title,
         }
@@ -95,7 +149,18 @@ pub(super) struct Tabs {
 
 impl Tabs {
     pub(super) fn new(tab: Tab) -> Self {
-        Self { list: vec![tab], current: 0, closed: Vec::new() }
+        Self::restored(vec![tab], 0)
+    }
+
+    pub(super) fn restored(list: Vec<Tab>, current: usize) -> Self {
+        Self { list, current, closed: Vec::new() }
+    }
+
+    /// Panely pro další spuštění.
+    pub(super) fn saved(&self) -> SavedTabs {
+        let count = |tabs: &[Tab]| tabs.iter().filter_map(Tab::saved).count();
+        let list: Vec<_> = self.list.iter().filter_map(Tab::saved).collect();
+        SavedTabs { current: count(&self.list[..self.current]).min(list.len().saturating_sub(1)), list }
     }
 
     /// Panel na obrazovce.
@@ -148,7 +213,7 @@ impl Tabs {
     fn close(&mut self) {
         let mut tab = self.list.remove(self.current);
         self.current = self.current.min(self.list.len() - 1);
-        tab.loading = None;
+        tab.stop();
         self.closed.push(tab);
         if self.closed.len() > MAX_CLOSED {
             self.closed.remove(0);
@@ -205,6 +270,7 @@ impl App {
         self.replace_pictures();
         self.images.new_page();
         change(&mut self.tabs);
+        self.wake();
         self.fit();
     }
 
@@ -259,7 +325,7 @@ impl App {
     pub(super) fn history(&mut self, back: bool) {
         self.message = None;
         let tab = self.tabs.current_mut();
-        tab.loading = None;
+        tab.stop();
         let pictures = !tab.view.layout.pictures.is_empty();
         if tab.step_history(back) {
             self.redraw |= pictures;

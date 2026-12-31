@@ -1,6 +1,6 @@
 //! Soubory programu na disku: kde leží a jak se bezpečně zapisují.
 
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -21,6 +21,8 @@ pub struct Paths {
     pub settings: Option<PathBuf>,
     /// Složka pro stažené soubory, dokud si uživatel nevybere jinou.
     pub downloads: Option<PathBuf>,
+    /// Otevřené panely.
+    pub session: Option<PathBuf>,
 }
 
 impl Paths {
@@ -31,6 +33,7 @@ impl Paths {
             cookies: Some(dirs.data_dir().join("cookies.json")),
             settings: Some(dirs.config_dir().join("settings.json")),
             downloads: downloads(),
+            session: Some(dirs.data_dir().join("session.json")),
         }
     }
 }
@@ -66,12 +69,26 @@ pub fn parse_dir(text: &str) -> Option<PathBuf> {
 
 /// Zámek proti souběžnému zápisu; uvolní se zavřením souboru.
 pub fn lock(path: &Path) -> io::Result<File> {
+    let file = lock_file(path)?;
+    file.lock()?;
+    Ok(file)
+}
+
+/// Totéž bez čekání: `None`, když zámek drží jiný Pavouk.
+pub fn try_lock(path: &Path) -> io::Result<Option<File>> {
+    let file = lock_file(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
+fn lock_file(path: &Path) -> io::Result<File> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let file = platform::private_file(&path.with_extension("lock"))?;
-    file.lock()?;
-    Ok(file)
+    platform::private_file(&path.with_extension("lock"))
 }
 
 /// Nahradí celý soubor najednou, takže po pádu nezůstane napůl zapsaný.

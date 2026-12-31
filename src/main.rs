@@ -14,6 +14,7 @@ mod player;
 mod reader;
 mod render;
 mod search;
+mod session;
 mod settings;
 mod storage;
 mod texts;

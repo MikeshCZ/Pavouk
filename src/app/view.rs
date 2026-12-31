@@ -300,6 +300,7 @@ impl App {
             Setting::Reader => self.reader.into(),
             Setting::TextVideo => self.text_video.into(),
             Setting::Language => self.language,
+            Setting::RestoreTabs => self.restore_tabs.into(),
             Setting::DownloadDir => 0,
         }
     }
@@ -333,6 +334,10 @@ impl App {
             }
             Setting::Reader => self.toggle_reader(),
             Setting::TextVideo => self.text_video = !self.text_video,
+            Setting::RestoreTabs => {
+                self.restore_tabs = !self.restore_tabs;
+                self.keeps_tabs();
+            }
             Setting::DownloadDir => {}
             Setting::Language => {
                 self.language = (self.language + step) % count;

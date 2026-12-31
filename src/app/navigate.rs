@@ -22,7 +22,7 @@ impl App {
     pub(super) fn navigate(&mut self, request: Request, nav: Nav) {
         self.message = None;
         if request.url.scheme() == "about" {
-            self.tabs.current_mut().loading = None;
+            self.tabs.current_mut().stop();
             if net::has_pdf_extension(&request.url) {
                 return self.view_document(&request.url, &[]);
             }
@@ -33,7 +33,9 @@ impl App {
             return;
         }
         let loading = self.start(request, nav, false);
-        self.tabs.current_mut().loading = Some(loading);
+        let tab = self.tabs.current_mut();
+        tab.stop();
+        tab.loading = Some(loading);
     }
 
     /// Spustí načítání na pozadí. Zahozením výsledku se zruší.
@@ -54,19 +56,21 @@ impl App {
                 let _ = tx.send((id, net::fetch(&agent, &req, documents, &cancel)));
             });
         }
-        Loading { id, request, nav, since: Instant::now(), cancel }
+        Loading { id, request, nav, since: Instant::now(), cancel, restored: None }
     }
 
     pub(super) fn loaded(&mut self, id: u64, result: Result<Response, String>) {
         // Odpovědi zrušených požadavků se zahodí.
-        let Some(loading) = self.tabs.current_mut().loading.take_if(|l| l.id == id) else {
+        let Some(mut loading) = self.tabs.current_mut().loading.take_if(|l| l.id == id) else {
             return self.loaded_in_background(id, result);
         };
         self.save_cookies();
+        let restored = loading.restored.take();
         match result {
             Ok(mut res) => {
                 let status = res.status;
-                let pdf = res.pdf.take().filter(|_| status < 400);
+                // Obnovený panel sám nespouští jiný program, jen ukáže upozornění na dokument.
+                let pdf = res.pdf.take().filter(|_| status < 400 && restored.is_none());
                 // Adresa bez obsahu nestačí, když dokument vznikl až odesláním formuláře. Pak zůstane upozornění.
                 let usable = pdf.filter(|data| !data.is_empty() || loading.request.post.is_none());
                 let document = usable.map(|data| (res.url.clone(), data));
@@ -74,27 +78,46 @@ impl App {
                 if document.is_none() || self.tabs.view().page.url.as_str() == "about:blank" {
                     self.show(Page::new(loading.request.clone(), res), loading.nav);
                 }
+                if let Some(saved) = &restored {
+                    self.tabs.current_mut().settle(saved);
+                }
                 if let Some((url, data)) = document {
                     self.view_document(&url, &data);
                 } else if status >= 400 {
                     self.message = Some((t().messages.server_error)(&status));
                 }
             }
-            Err(e) if self.tabs.view().page.url.as_str() == "about:blank" => {
-                self.show(error_page(loading.request.clone(), &e), Nav::Replace);
+            Err(e) => {
+                if self.tabs.view().page.url.as_str() == "about:blank" {
+                    self.show(error_page(loading.request.clone(), &e), Nav::Replace);
+                } else {
+                    self.message = Some(e);
+                }
+                // Třeba není připojení. Panel se zkusí načíst znovu a nic z něj se neztratí.
+                if restored.is_some() {
+                    self.tabs.current_mut().pending = restored;
+                }
             }
-            Err(e) => self.message = Some(e),
         }
     }
 
     fn loaded_in_background(&mut self, id: u64, result: Result<Response, String>) {
         let look = self.look();
         let Some(tab) = self.tabs.waiting_for(id) else { return };
-        let Some(loading) = tab.loading.take() else { return };
+        let Some(mut loading) = tab.loading.take() else { return };
+        let restored = loading.restored.take();
         let request = loading.request.clone();
         match result {
-            Ok(res) => tab.show(Page::new(request, res), loading.nav, look, &self.images),
-            Err(e) => tab.show(error_page(request, &e), loading.nav, look, &self.images),
+            Ok(res) => {
+                tab.show(Page::new(request, res), loading.nav, look, &self.images);
+                if let Some(saved) = &restored {
+                    tab.settle(saved);
+                }
+            }
+            Err(e) => {
+                tab.show(error_page(request, &e), loading.nav, look, &self.images);
+                tab.pending = restored;
+            }
         }
         self.save_cookies();
     }

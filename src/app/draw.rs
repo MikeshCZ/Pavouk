@@ -348,7 +348,7 @@ impl App {
     /// Dotaz, jestli skončit s více otevřenými panely nebo rozběhnutým stahováním.
     fn draw_quit(&self, buf: &mut Buffer, yes: bool) {
         let texts = &t().quit;
-        let tabs = (self.tabs.len() > 1).then(|| (texts.tabs)(&self.tabs.len()));
+        let tabs = (self.tabs.len() > 1 && self.session.is_none()).then(|| (texts.tabs)(&self.tabs.len()));
         let downloads = (!self.downloads.is_empty()).then(|| (texts.downloads)(&self.downloads.len()));
         let mut lines: Vec<&str> = tabs.iter().chain(&downloads).map(String::as_str).chain([texts.question, ""]).collect();
         // Vychází z celého terminálu, ať se odpovědi vejdou i do nízkého okna, kde na stránku zbývá jediný řádek.
@@ -451,6 +451,7 @@ impl App {
                 .into(),
                 Setting::Wide => texts.wide_hint.into(),
                 Setting::Reader => texts.reader_hint.into(),
+                Setting::RestoreTabs => texts.restore_tabs_hint.into(),
                 Setting::DownloadDir => texts.download_dir_hint.into(),
                 Setting::Language => texts.language_hint.into(),
                 Setting::TextVideo if self.text_only() => (texts.video_only_text)(&output),

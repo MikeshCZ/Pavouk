@@ -6,6 +6,7 @@ mod input;
 mod media;
 mod navigate;
 mod outline;
+mod restore;
 mod tabs;
 #[cfg(test)]
 mod tests;
@@ -26,7 +27,7 @@ use ratatui_image::picker::{Capability, Picker, ProtocolType};
 use url::Url;
 
 use self::input::Mode;
-use self::tabs::{Nav, Tab, Tabs};
+use self::tabs::{Tab, Tabs};
 use self::view::{Look, View};
 use crate::bookmarks::Bookmarks;
 use crate::cookies::Cookies;
@@ -34,10 +35,11 @@ use crate::download::Download;
 use crate::images::{self, Show, Store};
 use crate::js;
 use crate::keys::Action;
-use crate::net::{self, Request, Response};
+use crate::net::{self, Response};
 use crate::pages::{about, internal_page};
 use crate::player::{self, Playback};
 use crate::render::truecolor;
+use crate::session::Session;
 use crate::settings::{Setting, Settings};
 use crate::storage::Paths;
 use crate::texts::t;
@@ -63,6 +65,13 @@ struct App {
     download_dir: Option<PathBuf>,
     default_download_dir: Option<PathBuf>,
     settings: Settings,
+    /// Obnovovat panely po dalším spuštění.
+    restore_tabs: bool,
+    session_path: Option<PathBuf>,
+    /// Soubor s panely, když ho používá tenhle Pavouk.
+    session: Option<Session>,
+    /// Uložené panely se v tomhle spuštění nemají číst ani přepsat.
+    skip_session: bool,
     wide: bool,
     reader: bool,
     /// Video skládat vždy ze znaků.
@@ -114,12 +123,7 @@ pub fn run(url: Option<Url>, reader: bool, download_dir: Option<PathBuf>) -> io:
         app.reader |= reader;
         app.shared_memory = shared_memory;
         app.download_dir = download_dir.or(app.download_dir.take());
-        if let Some(url) = url {
-            // Navigace zprávu smaže, varování o cookies a záložkách ale musí být vidět.
-            let warning = app.message.take();
-            app.navigate(Request::get(url), Nav::Replace);
-            app.message = app.message.take().or(warning);
-        }
+        app.open_first(url);
         while !app.quit {
             if std::mem::take(&mut app.redraw) {
                 terminal.clear()?;
@@ -156,9 +160,11 @@ pub fn run(url: Option<Url>, reader: bool, download_dir: Option<PathBuf>) -> io:
             app.images.collect();
             app.collect_downloads();
             app.fit();
+            app.autosave_tabs();
         }
         // Terminál se teprve obnoví, chybu pak vypíše main.
-        app.cookies.save(&app.agent).map_err(|e| io::Error::other((t().storage.cookies_not_saved)(&e)))
+        let tabs = app.save_tabs().map_err(|e| io::Error::other((t().storage.tabs_not_saved)(&e)));
+        app.cookies.save(&app.agent).map_err(|e| io::Error::other((t().storage.cookies_not_saved)(&e))).and(tabs)
     })();
     let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
@@ -204,6 +210,10 @@ impl App {
             downloads: Vec::new(),
             download_dir: settings.download_dir().or(paths.downloads.clone()),
             default_download_dir: paths.downloads,
+            restore_tabs: on(Setting::RestoreTabs),
+            session_path: paths.session,
+            session: None,
+            skip_session: false,
             wide: on(Setting::Wide),
             reader: on(Setting::Reader),
             text_video: on(Setting::TextVideo),

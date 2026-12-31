@@ -189,7 +189,9 @@ impl App {
 
     /// Provede akci. Nebezpečné jen požádají o potvrzení, dokud nejsou `confirmed` druhým stiskem.
     fn act(&mut self, action: Action, confirmed: bool) {
-        let view = self.tabs.view_mut();
+        let tab = self.tabs.current_mut();
+        let pending = tab.pending.is_some();
+        let view = &mut tab.view;
         let page = view.step();
         match action {
             Action::Help => self.navigate(about("help"), Nav::Push),
@@ -234,6 +236,7 @@ impl App {
             Action::Back => self.history(true),
             Action::Forward => self.history(false),
             Action::Home => self.navigate(about("home"), Nav::Push),
+            Action::Reload if pending => self.wake(),
             Action::Reload if view.page.request.post.is_some() && !confirmed => {
                 self.unconfirmed = Some(action);
                 self.message = Some(t().messages.confirm_resend.into());
@@ -249,7 +252,7 @@ impl App {
             Action::CancelDownload => self.cancel_download(),
             Action::Cancel => {
                 view.focus = None;
-                if self.tabs.current_mut().loading.take().is_some() {
+                if self.tabs.current_mut().stop() {
                     self.message = Some(t().messages.loading_cancelled.into());
                 }
                 self.search.clear();
@@ -285,9 +288,9 @@ impl App {
         }
     }
 
-    /// Skončí, ale více otevřených panelů ani stahování nezavře bez dotazu.
+    /// Skončí, ale stahování ani více panelů, které se příště nevrátí, nezavře bez dotazu.
     fn ask_to_quit(&mut self) {
-        if self.tabs.len() > 1 || !self.downloads.is_empty() {
+        if self.tabs.len() > 1 && !self.keeps_tabs() || !self.downloads.is_empty() {
             self.mode = Mode::Quit { yes: false };
         } else {
             self.quit = true;

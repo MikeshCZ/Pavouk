@@ -41,6 +41,7 @@ Click an image to enlarge it.
 
 - tabs, history, bookmarks and search on the page, which does not mind missing accents
 - page outline for jumping to a heading
+- optional restoring of tabs on the next start
 - forms and persistent cookies
 - PNG, JPEG, GIF and WebP images through the sixel, kitty or iTerm2 protocol, made of characters elsewhere
 - downloading files in the background
@@ -199,7 +200,7 @@ The same overview is shown in the program with `?` or `F1`. The shortcuts are ba
 | `zw` | change the text width |
 | `S` | settings |
 | `C` `C` | delete all stored cookies (the second press confirms) |
-| `q`, `:q` | quit, asks first when several tabs are open or a download is running |
+| `q`, `:q` | quit, asks first when a download is running or several tabs are open that will not be restored |
 | `Ctrl+C` | quit without asking |
 
 Copying with `yy` uses `pbcopy` on macOS and `wl-copy`, `xclip` or `xsel` on Linux. Over SSH, or when these programs are missing, it asks the terminal to copy (OSC 52). The terminal has to support and allow it, and tmux also needs `set -g set-clipboard on`.
@@ -216,6 +217,7 @@ The `S` key opens a menu with the main settings. Pick a row with the arrows, cha
 | Text width | up to 100 characters | whole window | `zw` |
 | Reader mode | off | on | `zr` |
 | Video in terminal | automatic | made of characters | |
+| Restore tabs | off | on | |
 | Download to | the system folder for downloads | any folder | |
 | Language | same as system | Čeština, English | |
 
@@ -226,6 +228,8 @@ Images “made of characters” are coarser, but they work in every terminal. Th
 If a video does not show or the picture is broken, set **Video in terminal** to “made of characters”. `mpv` then runs with `--vo=tct`, which works in every terminal, and audio plays without a window. The automatic output depends on the terminal: `--vo=kitty,tct`, `--vo=sixel,tct`, or just `--vo=tct`.
 
 The language also applies to `--help`, error messages and this README. “Same as system” follows the `LC_ALL`, `LC_MESSAGES` and `LANG` variables, and the system settings on macOS when they name no language. On a Czech system it means Czech, on any other English. Websites that come in several languages are asked for the same one; only pages loaded with `J` follow the language of Firefox.
+
+With **Restore tabs** on, starting without an address brings back the tabs that were open last time. Pavouk remembers their addresses and roughly where you were on the page, but not the back and forward history. Only the tab on the screen loads right away, the others when you switch to them. Tabs are also saved while Pavouk runs, so they come back even after you close the terminal. If you start Pavouk with an address, it opens only that and keeps the saved tabs for the next time. Likewise, a second Pavouk running next to the first one starts with the home page and does not save its tabs. Turning the setting off deletes the saved tabs when you quit.
 
 ### Audio, video and PDF
 
@@ -249,7 +253,7 @@ To change the folder, use the **Download to** row in the settings. Enter a full 
 
 | | Linux | macOS |
 | --- | --- | --- |
-| Bookmarks and cookies | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` |
+| Bookmarks, cookies and tabs to restore | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` |
 | Settings | `~/.config/pavouk/settings.json` | `~/Library/Application Support/pavouk/settings.json` |
 | Temporary Firefox profile, downloaded PDFs and samples | `~/.cache/pavouk` | `~/Library/Caches/pavouk` |
 

@@ -16,6 +16,8 @@ pub enum Setting {
     Reader,
     /// Video skládat vždy ze znaků, i když terminál hlásí, že umí víc.
     TextVideo,
+    /// Po spuštění otevřít panely z minula.
+    RestoreTabs,
     /// Složka pro stažené soubory. Jediné nastavení, které nemá možnosti, ale píše se.
     DownloadDir,
     /// Jazyk rozhraní.
@@ -24,8 +26,8 @@ pub enum Setting {
 
 impl Setting {
     /// Pořadí v nabídce.
-    pub const ALL: [Self; 6] =
-        [Self::Images, Self::Wide, Self::Reader, Self::TextVideo, Self::DownloadDir, Self::Language];
+    pub const ALL: [Self; 7] =
+        [Self::Images, Self::Wide, Self::Reader, Self::TextVideo, Self::RestoreTabs, Self::DownloadDir, Self::Language];
 
     pub fn position(self) -> usize {
         Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
@@ -38,6 +40,7 @@ impl Setting {
             Self::Wide => "wide",
             Self::Reader => "reader",
             Self::TextVideo => "text_video",
+            Self::RestoreTabs => "restore_tabs",
             Self::DownloadDir => "download_dir",
             Self::Language => "language",
         }
@@ -49,6 +52,7 @@ impl Setting {
             Self::Wide => t().settings.wide.label,
             Self::Reader => t().settings.reader.label,
             Self::TextVideo => t().settings.text_video.label,
+            Self::RestoreTabs => t().settings.restore_tabs.label,
             Self::DownloadDir => t().settings.download_dir,
             Self::Language => t().settings.language.label,
         }
@@ -63,6 +67,7 @@ impl Setting {
             Self::Wide => (vec![false.into(), true.into()], &texts.wide.values),
             Self::Reader => (vec![false.into(), true.into()], &texts.reader.values),
             Self::TextVideo => (vec![false.into(), true.into()], &texts.text_video.values),
+            Self::RestoreTabs => (vec![false.into(), true.into()], &texts.restore_tabs.values),
             Self::DownloadDir => (Vec::new(), &[]),
             // Pořadí odpovídá `texts::choose`.
             Self::Language => (vec!["auto".into(), "cs".into(), "en".into()], &texts.language.values),
@@ -85,7 +90,7 @@ impl Setting {
             Self::Images => Some("zi"),
             Self::Wide => Some("zw"),
             Self::Reader => Some("zr"),
-            Self::TextVideo | Self::DownloadDir | Self::Language => None,
+            Self::TextVideo | Self::RestoreTabs | Self::DownloadDir | Self::Language => None,
         }
     }
 }
@@ -164,16 +169,16 @@ mod tests {
 
         let ((mut a, warning), (mut b, _)) = (load(), load());
         assert_eq!(warning, None);
-        assert_eq!(values(), [0, 0, 0, 0, 0, 0]);
+        assert_eq!(values(), [0; 7]);
         a.set(Setting::TextVideo, 1).unwrap();
         b.set(Setting::Images, 2).unwrap();
-        assert_eq!(values(), [2, 0, 0, 1, 0, 0]);
+        assert_eq!(values(), [2, 0, 0, 1, 0, 0, 0]);
         b.set(Setting::Images, 1).unwrap();
-        assert_eq!(values(), [1, 0, 0, 1, 0, 0]);
+        assert_eq!(values(), [1, 0, 0, 1, 0, 0, 0]);
 
         // Neznámé klíče mohla uložit novější verze.
         std::fs::write(&path, r#"{"nove": 1, "images": false, "wide": "ano", "reader": true, "language": "en"}"#).unwrap();
-        assert_eq!(values(), [2, 0, 1, 0, 0, 2]);
+        assert_eq!(values(), [2, 0, 1, 0, 0, 0, 2]);
         a.set(Setting::Reader, 0).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().contains("nove"));
 

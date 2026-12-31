@@ -39,6 +39,7 @@ Kliknutím se obrázek zvětší.
 
 - panely, historie, záložky a hledání na stránce, kterému nevadí chybějící háčky a čárky
 - osnova stránky pro rychlý skok na nadpis
+- volitelné obnovení panelů po dalším spuštění
 - formuláře a trvalé cookies
 - obrázky PNG, JPEG, GIF a WebP přes sixel, kitty nebo iTerm2 protokol, jinde složené ze znaků
 - stahování souborů na pozadí
@@ -197,7 +198,7 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vyc
 | `zw` | přepnout šířku textu |
 | `S` | nastavení |
 | `C` `C` | smazat všechny uložené cookies (druhý stisk potvrzuje) |
-| `q`, `:q` | konec, při více panelech nebo stahování až po potvrzení |
+| `q`, `:q` | konec, při stahování nebo více panelech, které se příště neobnoví, až po potvrzení |
 | `Ctrl+C` | konec bez dotazu |
 
 Kopírování přes `yy` používá na macOS `pbcopy`, na Linuxu `wl-copy`, `xclip` nebo `xsel`. Přes SSH, nebo když tyto programy chybí, o zkopírování požádá terminál (OSC 52). Ten to musí umět a mít povolené, v tmuxu je navíc potřeba `set -g set-clipboard on`.
@@ -214,6 +215,7 @@ Klávesa `S` otevře nabídku hlavních nastavení. Šipkami vybereš řádek, `
 | Šířka textu | nejvýš 100 znaků | celé okno | `zw` |
 | Režim čtení | vypnutý | zapnutý | `zr` |
 | Video v terminálu | automaticky | jen ze znaků | |
+| Obnovit panely | vypnuté | zapnuté | |
 | Stahovat do | složka systému pro stažené soubory | libovolná složka | |
 | Jazyk / Language | podle systému | Čeština, English | |
 
@@ -224,6 +226,8 @@ Obrázky „ze znaků“ jsou hrubší, ale fungují v každém terminálu. Hod�
 Když se video nezobrazí nebo je obraz rozbitý, přepni **Video v terminálu** na „jen ze znaků“. `mpv` se pak spustí s `--vo=tct`, což funguje v každém terminálu, a zvuk se přehraje bez okna. Automaticky se výstup volí podle terminálu: `--vo=kitty,tct`, `--vo=sixel,tct`, nebo jen `--vo=tct`.
 
 Jazyk platí i pro `--help`, chybové hlášky a tohle README. „Podle systému“ se řídí proměnnými `LC_ALL`, `LC_MESSAGES` a `LANG`, a když v nich na macOS žádný jazyk není, nastavením systému. V českém systému to znamená češtinu, v každém jiném angličtinu. O stejný jazyk si Pavouk řekne i webům, které jich nabízejí víc; jen stránky načtené přes `J` se řídí jazykem Firefoxu.
+
+Se zapnutým **Obnovit panely** se po spuštění bez adresy vrátí panely, které zůstaly otevřené minule. Pamatuje se jejich adresa a přibližné místo na stránce, historie zpět a vpřed ne. Hned se načte jen panel na obrazovce, ostatní až po přepnutí na ně. Panely se ukládají i za běhu, takže se vrátí i po zavření terminálu. Když Pavouka spustíš s adresou, otevře jen ji a uložené panely nechá na příště. Stejně tak druhý Pavouk spuštěný vedle prvního začne s domovskou stránkou a svoje panely neuloží. Vypnutím se uložené panely při ukončení smažou.
 
 ### Zvuk, video a PDF
 
@@ -247,7 +251,7 @@ Složku změníš v nastavení na řádku **Stahovat do**. Zadává se celou ces
 
 | | Linux | macOS |
 | --- | --- | --- |
-| Záložky a cookies | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` |
+| Záložky, cookies a panely k obnovení | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` |
 | Nastavení | `~/.config/pavouk/settings.json` | `~/Library/Application Support/pavouk/settings.json` |
 | Dočasný profil Firefoxu, stažená PDF a ukázky | `~/.cache/pavouk` | `~/Library/Caches/pavouk` |
 
@@ -278,6 +282,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/main.rs` | argumenty příkazové řádky a `--dump` |
 | `src/app/mod.rs` | rozhraní: stav programu a hlavní smyčka |
 | `src/app/view.rs` | zobrazená stránka, posun, výběr prvku a hledání |
+| `src/app/restore.rs` | obnovení panelů po spuštění |
 | `src/app/tabs.rs` | panely a jejich historie |
 | `src/app/navigate.rs` | načítání stránek, odkazy a formuláře |
 | `src/app/outline.rs` | osnova stránky |
@@ -291,6 +296,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/texts/style.cs.html`, `src/texts/style.en.html` | ukázková stránka pro `--style` |
 | `README.en.md` | anglický překlad tohoto README, ukazuje ho i `--readme` |
 | `src/keys.rs` | tabulka klávesových zkratek, ze které vzniká i nápověda |
+| `src/session.rs` | soubor s panely pro další spuštění |
 | `src/bookmarks.rs` | záložky |
 | `src/net.rs` | stahování, kódování češtiny, adresní řádek |
 | `src/download.rs` | ukládání stahovaných souborů na disk |
