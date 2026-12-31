@@ -20,6 +20,7 @@ use url::Url;
 use crate::net::Response;
 use crate::platform;
 use crate::storage;
+use crate::texts::t;
 
 /// Po této době bez použití se Firefox ukončí, aby nezabíral paměť.
 const IDLE: Duration = Duration::from_secs(180);
@@ -127,12 +128,12 @@ fn work(rx: Receiver<Job>) {
 }
 
 fn not_prepared(e: std::io::Error) -> String {
-    format!("Firefox se nepodařilo připravit: {e}")
+    (t().firefox.not_prepared)(&e)
 }
 
 /// Připraví složku s jednorázovým profilem.
 fn create_profile() -> Result<PathBuf, String> {
-    let dirs = storage::dirs().ok_or("Neznámý domovský adresář")?;
+    let dirs = storage::dirs().ok_or(t().storage.no_home)?;
     storage::remove_stale(dirs.cache_dir(), "firefox-");
     let profile = dirs.cache_dir().join(format!("firefox-{}", std::process::id()));
     let downloads = profile.join("downloads");
@@ -144,7 +145,7 @@ fn create_profile() -> Result<PathBuf, String> {
 }
 
 fn connect(address: &str) -> Result<WebSocket<TcpStream>, String> {
-    let fail = |e: String| format!("K Firefoxu se nepodařilo připojit: {e}");
+    let fail = |e: String| (t().firefox.not_connected)(&e);
     let stream = TcpStream::connect(address).map_err(|e| fail(e.to_string()))?;
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
     stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(not_prepared)?;
@@ -172,7 +173,7 @@ impl Process {
         platform::isolate_firefox(&mut command, &profile).map_err(not_prepared)?;
         let child = command.spawn().map_err(|e| {
             let _ = std::fs::remove_dir_all(&profile);
-            if e.kind() == ErrorKind::NotFound { "Firefox není nainstalovaný".to_string() } else { not_prepared(e) }
+            if e.kind() == ErrorKind::NotFound { t().firefox.not_installed.to_string() } else { not_prepared(e) }
         })?;
         Ok(Self { child, profile })
     }
@@ -180,7 +181,7 @@ impl Process {
     /// Počká, až Firefox oznámí, na jaké adrese poslouchá.
     fn address(&mut self, cancel: &AtomicBool, deadline: Instant) -> Result<String, String> {
         // Výstup je nutné číst pořád, jinak by se Firefox zasekl na plné rouře.
-        let stderr = self.child.stderr.take().ok_or("Chybí výstup Firefoxu")?;
+        let stderr = self.child.stderr.take().ok_or(t().firefox.no_output)?;
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             for line in BufReader::new(stderr).split(b'\n').map_while(Result::ok) {
@@ -193,7 +194,7 @@ impl Process {
         loop {
             match rx.recv_timeout(TICK) {
                 Ok(address) => return Ok(address),
-                Err(RecvTimeoutError::Disconnected) => return Err("Firefox se nepodařilo spustit".into()),
+                Err(RecvTimeoutError::Disconnected) => return Err(t().firefox.not_started.into()),
                 Err(RecvTimeoutError::Timeout) => check(cancel, deadline)?,
             }
         }
@@ -241,7 +242,7 @@ impl Firefox {
         let text = json!({"id": self.next_id, "method": method, "params": params}).to_string();
         self.socket.send(Message::text(text)).map_err(|e| {
             self.broken = true;
-            format!("Spojení s Firefoxem selhalo: {e}")
+            (t().firefox.connection_failed)(&e)
         })?;
         Ok(self.next_id)
     }
@@ -257,7 +258,7 @@ impl Firefox {
                 }
                 Err(e) => {
                     self.broken = true;
-                    return Err(format!("Spojení s Firefoxem selhalo: {e}"));
+                    return Err((t().firefox.connection_failed)(&e));
                 }
             };
             let Message::Text(text) = message else { continue };
@@ -267,7 +268,7 @@ impl Firefox {
                 continue;
             }
             if value["type"] == "error" {
-                let reason = value["message"].as_str().or(value["error"].as_str()).unwrap_or("neznámá chyba");
+                let reason = value["message"].as_str().or(value["error"].as_str()).unwrap_or(t().firefox.unknown_error);
                 return Err(format!("Firefox: {}", reason.lines().next().unwrap_or("")));
             }
             return Ok(value["result"].take());
@@ -277,7 +278,7 @@ impl Firefox {
     fn load(&mut self, url: &Url, cancel: &AtomicBool) -> Result<Response, String> {
         let deadline = Instant::now() + LOAD_TIMEOUT;
         let tab = self.call("browsingContext.create", json!({"type": "tab"}), cancel, deadline)?;
-        let context = tab["context"].as_str().ok_or("Firefox neotevřel panel")?.to_string();
+        let context = tab["context"].as_str().ok_or(t().firefox.no_tab)?.to_string();
         let result = self.load_in(&context, url, cancel, deadline);
         // Panel se zavře i po chybě nebo zrušení. Na odpověď se nečeká.
         let _ = self.send("browsingContext.close", json!({"context": context}));
@@ -302,7 +303,7 @@ impl Firefox {
         }
 
         let text = self.evaluate(tab, SNAPSHOT, cancel, deadline)?;
-        let snapshot: Value = serde_json::from_str(&text).map_err(|e| format!("Neplatná odpověď Firefoxu: {e}"))?;
+        let snapshot: Value = serde_json::from_str(&text).map_err(|e| (t().firefox.invalid_answer)(&e))?;
         Ok(Response {
             url: snapshot["url"].as_str().and_then(|u| Url::parse(u).ok()).unwrap_or_else(|| url.clone()),
             status: snapshot["status"].as_u64().unwrap_or(200) as u16,
@@ -321,16 +322,16 @@ impl Firefox {
         let result = self.call("script.evaluate", params, cancel, deadline)?;
         match result["result"]["value"].as_str() {
             Some(text) => Ok(text.to_string()),
-            None => Err(format!("Skript ve Firefoxu selhal: {}", result["exceptionDetails"]["text"])),
+            None => Err((t().firefox.script_failed)(&result["exceptionDetails"]["text"])),
         }
     }
 }
 
 fn check(cancel: &AtomicBool, deadline: Instant) -> Result<(), String> {
     if cancel.load(Ordering::Relaxed) {
-        Err("Načítání zrušeno".into())
+        Err(t().messages.loading_cancelled.into())
     } else if Instant::now() > deadline {
-        Err("Firefox neodpověděl včas".into())
+        Err(t().firefox.timeout.into())
     } else {
         Ok(())
     }

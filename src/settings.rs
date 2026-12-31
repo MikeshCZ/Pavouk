@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::storage;
+use crate::texts::t;
 
 /// Hlavní nastavení programu. Každé má pár možností, označují se pořadím.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,22 +34,24 @@ impl Setting {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Images => "Obrázky",
-            Self::Wide => "Šířka textu",
-            Self::Reader => "Režim čtení",
-            Self::TextVideo => "Video v terminálu",
+            Self::Images => t().settings.images.label,
+            Self::Wide => t().settings.wide.label,
+            Self::Reader => t().settings.reader.label,
+            Self::TextVideo => t().settings.text_video.label,
         }
     }
 
     /// Možnosti v pořadí, v jakém se přepínají: hodnota v souboru a popis. První je výchozí.
     fn choices(self) -> Vec<(Value, &'static str)> {
-        match self {
+        let texts = &t().settings;
+        let (values, labels): (Vec<Value>, &[&str]) = match self {
             // Pořadí odpovídá `Show`.
-            Self::Images => vec![(true.into(), "zapnuté"), ("text".into(), "ze znaků"), (false.into(), "vypnuté")],
-            Self::Wide => vec![(false.into(), "nejvýš 100 znaků"), (true.into(), "celé okno")],
-            Self::Reader => vec![(false.into(), "vypnutý"), (true.into(), "zapnutý")],
-            Self::TextVideo => vec![(false.into(), "automaticky"), (true.into(), "jen ze znaků")],
-        }
+            Self::Images => (vec![true.into(), "text".into(), false.into()], &texts.images.values),
+            Self::Wide => (vec![false.into(), true.into()], &texts.wide.values),
+            Self::Reader => (vec![false.into(), true.into()], &texts.reader.values),
+            Self::TextVideo => (vec![false.into(), true.into()], &texts.text_video.values),
+        };
+        values.into_iter().zip(labels.iter().copied()).collect()
     }
 
     pub fn count(self) -> usize {
@@ -81,7 +84,7 @@ impl Settings {
     pub fn load(path: Option<PathBuf>) -> (Self, Option<String>) {
         let (saved, warning) = match path.as_deref().map_or_else(|| Ok(Map::new()), read) {
             Ok(saved) => (saved, None),
-            Err(e) => (Map::new(), Some(format!("Nastavení nejde načíst: {e}"))),
+            Err(e) => (Map::new(), Some((t().storage.settings_not_loaded)(&e))),
         };
         (Self { path, saved }, warning)
     }
@@ -94,7 +97,7 @@ impl Settings {
 
     /// Uloží jednu možnost. Mění čerstvě načtený soubor, takže změny jiných spuštěných Pavouků zachová.
     pub fn set(&mut self, setting: Setting, choice: usize) -> io::Result<()> {
-        let path = self.path.as_ref().ok_or_else(|| io::Error::other("neznámý domovský adresář"))?;
+        let path = self.path.as_ref().ok_or_else(|| io::Error::other(t().storage.no_home_reason))?;
         let _lock = storage::lock(path)?;
         // Vadný soubor se nepřepisuje, ať se dá zachránit.
         let mut saved = read(path)?;
@@ -108,7 +111,7 @@ impl Settings {
 fn read(path: &Path) -> io::Result<Map<String, Value>> {
     match std::fs::read_to_string(path) {
         Ok(text) if text.trim().is_empty() => Ok(Map::new()),
-        Ok(text) => serde_json::from_str(&text).map_err(|e| io::Error::other(format!("settings.json je poškozený: {e}"))),
+        Ok(text) => serde_json::from_str(&text).map_err(|e| io::Error::other((t().storage.settings_damaged)(&e))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
         Err(e) => Err(e),
     }

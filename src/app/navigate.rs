@@ -16,6 +16,7 @@ use crate::page::{Kind, Page, clean};
 use crate::pages::{error_page, internal_page};
 use crate::player;
 use crate::render::{Item, Media};
+use crate::texts::t;
 
 impl App {
     pub(super) fn navigate(&mut self, request: Request, nav: Nav) {
@@ -27,7 +28,7 @@ impl App {
             }
             match internal_page(request.url, &self.bookmarks) {
                 Some(page) => self.show(page, nav),
-                None => self.message = Some("Taková vnitřní stránka není".into()),
+                None => self.message = Some(t().messages.no_such_page.into()),
             }
             return;
         }
@@ -76,7 +77,7 @@ impl App {
                 if let Some((url, data)) = document {
                     self.view_document(&url, &data);
                 } else if status >= 400 {
-                    self.message = Some(format!("Server odpověděl chybou {status}"));
+                    self.message = Some((t().messages.server_error)(&status));
                 }
             }
             Err(e) if self.tabs.view().page.url.as_str() == "about:blank" => {
@@ -100,7 +101,7 @@ impl App {
 
     fn save_cookies(&mut self) {
         if let Err(e) = self.cookies.save(&self.agent) {
-            self.message = Some(format!("Cookies se nepodařilo uložit: {e}"));
+            self.message = Some((t().storage.cookies_not_saved)(&e));
         }
     }
 
@@ -122,7 +123,7 @@ impl App {
             match self.tabs.view().anchor(fragment) {
                 Some(line) => self.tabs.view_mut().scroll_to(line),
                 None if matches!(fragment, "" | "top") => self.tabs.view_mut().scroll_to(0),
-                None => self.message = Some(format!("Místo „{}“ na stránce není", clean(fragment))),
+                None => self.message = Some((t().messages.no_such_place)(&clean(fragment))),
             }
             return;
         }
@@ -132,15 +133,15 @@ impl App {
     /// Cíl odkazu, pokud na něj stránka smí odkazovat.
     pub(super) fn link_target(&self, href: &str) -> Result<Url, String> {
         let page = &self.tabs.view().page;
-        let url = page.resolve(href).ok_or_else(|| format!("Neplatný odkaz: {}", clean(href)))?;
+        let url = page.resolve(href).ok_or_else(|| (t().messages.invalid_link)(&clean(href)))?;
         let from = page.url.scheme();
         match url.scheme() {
             "http" | "https" => Ok(url),
             // Web nesmí odkazovat do místních souborů ani vnitřních stránek.
             "file" if matches!(from, "file" | "about") => Ok(url),
             "about" if from == "about" => Ok(url),
-            "mailto" => Err("E-mailovou adresu otevřeš klávesami gx".into()),
-            other => Err(format!("Odkaz typu „{other}:“ neumím otevřít")),
+            "mailto" => Err(t().messages.email_link.into()),
+            other => Err((t().messages.unknown_link)(&other)),
         }
     }
 
@@ -149,7 +150,7 @@ impl App {
         if self.tabs.view_mut().select_text_field() {
             self.activate();
         } else {
-            self.message = Some("Na stránce není žádné textové pole".into());
+            self.message = Some(t().messages.no_text_field.into());
         }
     }
 
@@ -181,7 +182,7 @@ impl App {
     pub(super) fn submit(&mut self, field: usize) {
         match self.tabs.view().page.submit(field) {
             Ok(req) if matches!(req.url.scheme(), "http" | "https") => self.navigate(req, Nav::Push),
-            Ok(req) => self.message = Some(format!("Formulář nejde odeslat na „{}:“", req.url.scheme())),
+            Ok(req) => self.message = Some((t().messages.form_target)(&req.url.scheme())),
             Err(e) => self.message = Some(e),
         }
     }
@@ -190,9 +191,9 @@ impl App {
     pub(super) fn load_with_js(&mut self) {
         let page = &self.tabs.view().page;
         if !matches!(page.url.scheme(), "http" | "https") {
-            self.message = Some("Přes Firefox jde načíst jen webová stránka".into());
+            self.message = Some(t().messages.firefox_only_web.into());
         } else if page.request.post.is_some() {
-            self.message = Some("Výsledek odeslaného formuláře přes Firefox načíst nejde".into());
+            self.message = Some(t().messages.firefox_not_form.into());
         } else {
             let nav = if page.request.js { Nav::Replace } else { Nav::Push };
             self.navigate(Request { url: page.url.clone(), post: None, js: true }, nav);
@@ -201,22 +202,22 @@ impl App {
 
     pub(super) fn copy_address(&mut self) {
         self.message = Some(match clipboard::copy(self.tabs.view().page.url.as_str()) {
-            Ok(true) => "Adresa zkopírována".into(),
-            Ok(false) => "Adresa poslána do schránky přes terminál, ne každý to ale umí".into(),
-            Err(e) => format!("Adresu se nepodařilo zkopírovat: {e}"),
+            Ok(true) => t().messages.address_copied.into(),
+            Ok(false) => t().messages.address_sent_to_terminal.into(),
+            Err(e) => (t().messages.address_not_copied)(&e),
         });
     }
 
     pub(super) fn toggle_bookmark(&mut self) {
         let page = &self.tabs.view().page;
         if page.url.scheme() == "about" {
-            self.message = Some("Vnitřní stránky do záložek nepatří".into());
+            self.message = Some(t().messages.internal_bookmark.into());
             return;
         }
         self.message = Some(match self.bookmarks.toggle(page.url.as_str(), &page.title) {
-            Ok(true) => "Záložka přidána".into(),
-            Ok(false) => "Záložka odebrána".into(),
-            Err(e) => format!("Záložky se nepodařilo uložit: {e}"),
+            Ok(true) => t().messages.bookmark_added.into(),
+            Ok(false) => t().messages.bookmark_removed.into(),
+            Err(e) => (t().storage.bookmarks_not_saved)(&e),
         });
     }
 }

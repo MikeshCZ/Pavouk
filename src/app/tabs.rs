@@ -12,6 +12,7 @@ use crate::net::{self, Request};
 use crate::page::Page;
 use crate::pages::{about, internal_page};
 use crate::render::Item;
+use crate::texts::t;
 
 const MAX_HISTORY: usize = 30;
 const MAX_CLOSED: usize = 10;
@@ -77,7 +78,7 @@ impl Tab {
 
     pub(super) fn title(&self) -> &str {
         match &self.loading {
-            Some(l) => l.request.url.host_str().unwrap_or("Načítám"),
+            Some(l) => l.request.url.host_str().unwrap_or(t().screen.loading_tab),
             None if self.view.page.title.is_empty() => self.view.page.url.as_str(),
             None => &self.view.page.title,
         }
@@ -179,7 +180,7 @@ impl App {
     fn add_tab(&mut self, tab: Tab, background: bool) {
         self.tabs.list.push(tab);
         if background {
-            self.message = Some(format!("Otevřeno v panelu {}", self.tabs.len()));
+            self.message = Some((t().messages.opened_in_tab)(&self.tabs.len()));
         } else {
             self.switch(self.tabs.len() - 1);
         }
@@ -208,7 +209,7 @@ impl App {
 
     pub(super) fn close_tab(&mut self) {
         if self.tabs.len() == 1 {
-            self.message = Some("Poslední panel. Pavouka ukončíš klávesou q".into());
+            self.message = Some(t().messages.last_tab.into());
         } else {
             self.change_tab(Tabs::close);
         }
@@ -217,7 +218,7 @@ impl App {
     pub(super) fn reopen_tab(&mut self) {
         match self.tabs.closed.pop() {
             Some(tab) => self.add_tab(tab, false),
-            None => self.message = Some("Žádný zavřený panel".into()),
+            None => self.message = Some(t().messages.no_closed_tab.into()),
         }
     }
 
@@ -227,7 +228,7 @@ impl App {
                 Ok(url) => self.open_tab(Request::get(url), true),
                 Err(e) => self.message = Some(e),
             },
-            Item::Field(_) | Item::Media { .. } => self.message = Some("Do nového panelu jde otevřít jen odkaz".into()),
+            Item::Field(_) | Item::Media { .. } => self.message = Some(t().messages.only_links_in_tab.into()),
         }
     }
 
@@ -258,7 +259,7 @@ impl App {
             self.images.new_page();
             self.fit();
         } else {
-            self.message = Some(if back { "Historie je na začátku" } else { "Dál už nic není" }.into());
+            self.message = Some(if back { t().messages.history_start } else { t().messages.history_end }.into());
         }
     }
 }

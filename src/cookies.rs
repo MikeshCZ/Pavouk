@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::storage;
+use crate::texts::t;
 
 /// Cookies podle domény, cesty a jména.
 type Map = BTreeMap<String, Value>;
@@ -25,7 +26,7 @@ impl Cookies {
     /// Načte cookies z disku. Druhá hodnota je případné varování pro uživatele.
     pub fn load(path: Option<PathBuf>, agent: &ureq::Agent) -> (Self, Option<String>) {
         let Some(path) = path else {
-            return (Self { path: None, base: Map::new() }, Some("Cookies nebude kam uložit".into()));
+            return (Self { path: None, base: Map::new() }, Some(t().storage.cookies_nowhere.into()));
         };
         let loaded = read(&path).and_then(|(text, base)| {
             if !text.is_empty() {
@@ -37,7 +38,7 @@ impl Cookies {
             Ok(base) => (Self { path: Some(path), base }, None),
             // Vadný soubor se nepřepisuje, ať se dá zachránit.
             Err(e) => {
-                let warning = format!("Cookies nejdou načíst, a proto se nebudou ukládat: {e}");
+                let warning = (t().storage.cookies_not_loaded)(&e);
                 (Self { path: None, base: Map::new() }, Some(warning))
             }
         }

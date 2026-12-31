@@ -13,6 +13,7 @@ use crate::page::clean;
 use crate::platform::OPENER;
 use crate::player::{self, Playback, Window};
 use crate::render::{Item, Media};
+use crate::texts::t;
 use crate::youtube;
 
 impl App {
@@ -91,7 +92,7 @@ impl App {
             return self.open_document(&url);
         }
         let Some(url) = url.filter(|u| matches!(u.scheme(), "http" | "https" | "mailto")) else {
-            self.message = Some("Tuhle adresu nejde otevřít ve výchozí aplikaci".into());
+            self.message = Some(t().messages.not_openable.into());
             return;
         };
         self.launch(url.as_str().as_ref());
@@ -107,9 +108,9 @@ impl App {
         self.message = Some(match child {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());
-                format!("Otevírám ve výchozí aplikaci: {}", clean(&target.to_string_lossy()))
+                (t().messages.opening)(&clean(&target.to_string_lossy()))
             }
-            Err(e) => format!("{OPENER} se nepodařilo spustit: {e}"),
+            Err(e) => (t().messages.not_started)(&OPENER, &e),
         });
     }
 }

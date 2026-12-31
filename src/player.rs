@@ -18,6 +18,7 @@ use url::Url;
 use crate::platform;
 use crate::render::{Media, truecolor};
 use crate::storage;
+use crate::texts::t;
 
 /// Přípony místních souborů, které se smí předat jinému programu.
 const MEDIA: &[&str] = &[
@@ -116,7 +117,7 @@ impl Window {
         [
             format!("--lavfi-complex={graph}").into(),
             "--osd-font-size=70".into(),
-            "--osd-msg1=${media-title}\n${time-pos}${?duration: / ${duration}}${?pause==yes:   pauza}".into(),
+            ["--osd-msg1=${media-title}\n${time-pos}${?duration: / ${duration}}${?pause==yes:   ", t().media.paused, "}"].concat().into(),
         ]
     }
 }
@@ -125,20 +126,20 @@ impl Window {
 pub fn playable(url: &Url) -> Result<OsString, String> {
     let path = match url.scheme() {
         "about" => {
-            let data = sample(url.path()).ok_or("Taková ukázka není")?;
-            let dirs = storage::dirs().ok_or("Neznámý domovský adresář")?;
+            let data = sample(url.path()).ok_or(t().media.no_sample)?;
+            let dirs = storage::dirs().ok_or(t().storage.no_home)?;
             let path = dirs.cache_dir().join(url.path());
             std::fs::create_dir_all(dirs.cache_dir())
                 .and_then(|()| std::fs::write(&path, data))
-                .map_err(|e| format!("Ukázku se nepodařilo uložit: {e}"))?;
+                .map_err(|e| (t().media.sample_not_saved)(&e))?;
             path
         }
         "file" => {
-            let path = url.to_file_path().map_err(|()| "Neplatná cesta k souboru")?;
+            let path = url.to_file_path().map_err(|()| t().storage.invalid_path)?;
             // Systém by jinak místo videa mohl spustit třeba program.
             let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
             if !path.is_file() || !MEDIA.contains(&extension.as_str()) {
-                return Err(format!("{} není zvuk, video ani PDF", path.display()));
+                return Err((t().media.not_media)(&path.display()));
             }
             path
         }
@@ -159,7 +160,7 @@ pub fn sample(name: &str) -> Option<&'static [u8]> {
 /// Uloží stažený dokument tak, aby ho mohl číst jen vlastník: mohl by být za přihlášením. Smaže ho `play`.
 pub fn save(url: &Url, data: &[u8]) -> Result<OsString, String> {
     let write = || -> io::Result<PathBuf> {
-        let dirs = storage::dirs().ok_or_else(|| io::Error::other("neznámý domovský adresář"))?;
+        let dirs = storage::dirs().ok_or_else(|| io::Error::other(t().storage.no_home_reason))?;
         storage::remove_stale(dirs.cache_dir(), "pdf-");
         let dir = dirs.cache_dir().join(format!("pdf-{}", std::process::id()));
         platform::private_dir(&dir)?;
@@ -167,7 +168,7 @@ pub fn save(url: &Url, data: &[u8]) -> Result<OsString, String> {
         std::fs::write(&path, data)?;
         Ok(path)
     };
-    write().map(Into::into).map_err(|e| format!("Dokument se nepodařilo uložit: {e}"))
+    write().map(Into::into).map_err(|e| (t().media.document_not_saved)(&e))
 }
 
 /// Jméno souboru podle adresy. Prohlížeč ho ukazuje v záhlaví.
@@ -181,7 +182,7 @@ fn file_name(url: &Url) -> String {
         Some(stem) => &name[..stem.len()],
         None => &name,
     };
-    format!("{}.pdf", if stem.is_empty() { "dokument" } else { stem })
+    format!("{}.pdf", if stem.is_empty() { t().media.document } else { stem })
 }
 
 /// Čím má `mpv` kreslit obraz. Co neumí, to přeskočí. Kreslení ze znaků funguje všude.
@@ -222,13 +223,11 @@ pub fn play(playback: &Playback) -> Result<(), String> {
         let _ = std::fs::remove_dir_all(dir);
     }
     let name = program(playback.kind);
-    match result.map_err(|e| format!("{name} se nepodařilo spustit: {e}"))?.code() {
+    match result.map_err(|e| (t().messages.not_started)(&name, &e))?.code() {
         // U mpv znamená 4 ukončení signálem, tedy třeba Ctrl+C.
         Some(0 | 4) | None => Ok(()),
-        Some(_) if playback.youtube => {
-            Err(format!("Video není dostupné, nebo je {YT_DLP} zastaralý. Klávesy gx zkusí výchozí aplikaci"))
-        }
-        Some(_) => Err(format!("{name} soubor nedokáže otevřít, klávesy gx zkusí výchozí aplikaci")),
+        Some(_) if playback.youtube => Err((t().media.youtube_failed)(&YT_DLP)),
+        Some(_) => Err((t().media.not_playable)(&name)),
     }
 }
 
@@ -264,7 +263,7 @@ fn take_screen(out: &mut io::Stdout, kind: Media) -> io::Result<()> {
     queue!(out, Clear(ClearType::All), MoveTo(0, 0), Show)?;
     if kind == Media::Audio {
         // Řádek může skončit až po návratu z režimu raw, proto i návrat na začátek.
-        write!(out, "Přehrávám zvuk.  mezerník: pauza   ← →: posun   9 0: hlasitost   q: zpět do Pavouka\r\n\r\n")?;
+        write!(out, "{}\r\n\r\n", t().media.playing_audio)?;
     }
     out.flush()
 }

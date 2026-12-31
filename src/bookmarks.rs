@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::pages::escape;
 use crate::storage;
+use crate::texts::t;
 
 pub struct Bookmarks {
     path: Option<PathBuf>,
@@ -16,7 +17,7 @@ impl Bookmarks {
     pub fn load(path: Option<PathBuf>) -> (Self, Option<String>) {
         let (list, warning) = match path.as_deref().map_or_else(|| Ok(Vec::new()), Self::read) {
             Ok(list) => (list, None),
-            Err(e) => (Vec::new(), Some(format!("Záložky nejdou načíst: {e}"))),
+            Err(e) => (Vec::new(), Some((t().storage.bookmarks_not_loaded)(&e))),
         };
         (Self { path, list }, warning)
     }
@@ -26,7 +27,7 @@ impl Bookmarks {
             Ok(text) => text,
             Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
             Err(e) if e.kind() == io::ErrorKind::InvalidData => {
-                return Err(io::Error::other("bookmarks.tsv není platný text v UTF-8"));
+                return Err(io::Error::other(t().storage.bookmarks_not_utf8));
             }
             Err(e) => return Err(e),
         };
@@ -41,7 +42,7 @@ impl Bookmarks {
 
     /// Přidá, nebo odebere záložku. Mění čerstvě načtený soubor, takže změny jiných spuštěných Pavouků zachová.
     pub fn toggle(&mut self, url: &str, title: &str) -> io::Result<bool> {
-        let path = self.path.as_ref().ok_or_else(|| io::Error::other("neznámý domovský adresář"))?;
+        let path = self.path.as_ref().ok_or_else(|| io::Error::other(t().storage.no_home_reason))?;
         // Rozhoduje to, co uživatel vidí v záhlaví.
         let add = !self.contains(url);
         let _lock = storage::lock(path)?;
@@ -59,7 +60,7 @@ impl Bookmarks {
 
     pub fn html(&self) -> String {
         if self.list.is_empty() {
-            return "<p>Zatím žádné. Stránku přidáš klávesou <b>b</b>.</p>".into();
+            return format!("<p>{}</p>", t().pages.no_bookmarks);
         }
         let items: String = self
             .list

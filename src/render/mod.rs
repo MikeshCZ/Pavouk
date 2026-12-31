@@ -17,6 +17,7 @@ use crate::images::{Known, Sizes, too_small};
 use crate::net::has_pdf_extension;
 use crate::page::{Kind, Page, attr, clean, is_hidden, tag, text_of};
 use crate::reader::Article;
+use crate::texts::t;
 use crate::youtube;
 
 /// Šířka pro měření přirozené velikosti buněk tabulky.
@@ -506,9 +507,9 @@ impl<'a> Renderer<'a> {
             let src = video.as_ref().map_or(src, Url::as_str);
             let title = name.map(|t| format!(": {t}")).unwrap_or_default();
             let (kind, label) = match tag(node) {
-                "video" => (Some(Media::Video), "▶ video"),
-                "audio" => (Some(Media::Audio), "▶ audio"),
-                _ if video.is_some() => (Some(Media::Video), "▶ video"),
+                "video" => (Some(Media::Video), t().content.video),
+                "audio" => (Some(Media::Audio), t().content.audio),
+                _ if video.is_some() => (Some(Media::Video), t().content.video),
                 _ if self.is_pdf(node, src) => (Some(Media::Document), "PDF"),
                 other => (None, other),
             };
@@ -550,7 +551,7 @@ impl<'a> Renderer<'a> {
             let content = attr(n, "content").unwrap_or("");
             if let Some(at) = content.to_ascii_lowercase().find("url=") {
                 let url = content[at + 4..].trim().trim_matches(['"', '\'']);
-                self.labelled_link(&format!("Stránka přesměrovává na: {url}"), Some(url), ctx);
+                self.labelled_link(&(t().content.redirect)(&url), Some(url), ctx);
                 self.out.margin();
             }
         }
@@ -561,7 +562,7 @@ impl<'a> Renderer<'a> {
         let Some(&idx) = self.fields.get(&node.id()) else {
             // Tlačítka ovládaná JavaScriptem a nahrávání souborů nic nedělají.
             match attr(node, "type") {
-                Some("file") => self.out.literal("[soubor – nepodporováno]", dim),
+                Some("file") => self.out.literal(t().content.file_field, dim),
                 _ if tag(node) == "button" => self.children(node, dim),
                 _ => {}
             }

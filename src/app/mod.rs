@@ -36,6 +36,7 @@ use crate::player::{self, Playback};
 use crate::render::truecolor;
 use crate::settings::{Setting, Settings};
 use crate::storage::Paths;
+use crate::texts::t;
 
 struct App {
     agent: ureq::Agent,
@@ -75,11 +76,11 @@ struct App {
 
 pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
     if !io::stdout().is_terminal() {
-        return Err(io::Error::other("Pavouk potřebuje terminál. Do souboru nebo roury vypíše stránku s přepínačem --dump"));
+        return Err(io::Error::other(t().cli.needs_terminal));
     }
     let mut terminal = ratatui::try_init().map_err(|e| {
         let _ = ratatui::try_restore();
-        io::Error::other(format!("Terminál se nepodařilo připravit: {e}"))
+        io::Error::other((t().cli.terminal_failed)(&e))
     })?;
     // Dotaz na grafiku musí proběhnout dřív, než začneme číst klávesy.
     let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
@@ -138,7 +139,7 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
             app.fit();
         }
         // Terminál se teprve obnoví, chybu pak vypíše main.
-        app.cookies.save(&app.agent).map_err(|e| io::Error::other(format!("Cookies se nepodařilo uložit: {e}")))
+        app.cookies.save(&app.agent).map_err(|e| io::Error::other((t().storage.cookies_not_saved)(&e)))
     })();
     let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();

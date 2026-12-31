@@ -12,6 +12,7 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use url::Url;
 
 use crate::pages::{binary_notice, escape, image_page};
+use crate::texts::t;
 
 const MAX_BODY: u64 = 10 * 1024 * 1024;
 const MAX_PDF: u64 = 200 * 1024 * 1024;
@@ -67,7 +68,7 @@ pub fn fetch(agent: &ureq::Agent, req: &Request, documents: bool, cancel: &Atomi
     match req.url.scheme() {
         "http" | "https" => fetch_http(agent, req, documents, cancel),
         "file" => fetch_file(&req.url),
-        other => Err(format!("Schéma „{other}:“ neumím otevřít")),
+        other => Err((t().net.unknown_scheme)(&other)),
     }
 }
 
@@ -94,7 +95,7 @@ fn fetch_http(agent: &ureq::Agent, req: &Request, documents: bool, cancel: &Atom
         });
         return Ok(Response { html: binary_notice(&url, &mime), url, status, pdf });
     }
-    let body = read_body(res.body_mut(), MAX_BODY, cancel).map_err(|e| format!("Chyba při stahování: {e}"))?;
+    let body = read_body(res.body_mut(), MAX_BODY, cancel).map_err(|e| (t().net.download_failed)(&e))?;
     Ok(Response { html: to_html(&body, &content_type, &url), url, status, pdf: None })
 }
 
@@ -107,17 +108,17 @@ fn follow(agent: &ureq::Agent, req: &Request, limit: Option<Duration>, cancel: &
     let res = loop {
         let fragment = target.fragment().map(str::to_string);
         target.set_fragment(None);
-        let res = send(agent, &target, post, limit).map_err(|e| format!("Stránku se nepodařilo načíst: {e}"))?;
+        let res = send(agent, &target, post, limit).map_err(|e| (t().net.not_loaded)(&e))?;
         target.set_fragment(fragment.as_deref());
         // Přesměrování po GET vyřídil už ureq. Odeslaný formulář ale zopakovat neumí, a to kódy 307 a 308 vyžadují.
         let Some(next) = post.and_then(|_| redirect(&res, &target)) else { break res };
         let next = next?;
         redirects += 1;
         if redirects > MAX_REDIRECTS {
-            return Err("Stránku se nepodařilo načíst: příliš mnoho přesměrování".into());
+            return Err(t().net.too_many_redirects.into());
         }
         if cancel.load(Ordering::Relaxed) {
-            return Err("Načítání zrušeno".into());
+            return Err(t().messages.loading_cancelled.into());
         }
         if !matches!(res.status().as_u16(), 307 | 308) {
             post = None;
@@ -154,7 +155,7 @@ fn prepare<Body>(request: ureq::RequestBuilder<Body>, limit: Option<Duration>) -
         .timeout_per_read(TIMEOUT)
         .build()
         .header("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5")
-        .header("Accept-Language", "cs,en;q=0.7")
+        .header("Accept-Language", t().accept_language)
 }
 
 /// Kam odpověď na formulář přesměrovává, pokud vůbec. Bez vlastní kotvy zůstává ta původní.
@@ -166,10 +167,10 @@ fn redirect(res: &HttpResponse, from: &Url) -> Option<Result<Url, String>> {
     // Některé weby posílají adresu s diakritikou bez zakódování.
     let location = String::from_utf8_lossy(res.headers().get("location")?.as_bytes()).into_owned();
     let Some(mut target) = from.join(&location).ok().filter(|u| matches!(u.scheme(), "http" | "https")) else {
-        return Some(Err("Server přesměroval na neplatnou adresu".into()));
+        return Some(Err(t().net.invalid_redirect.into()));
     };
     if matches!(status, 307 | 308) && from.scheme() == "https" && target.scheme() == "http" {
-        return Some(Err("Server chce vyplněný formulář přeposlat nešifrovaně, Pavouk ho proto dál neposlal".into()));
+        return Some(Err(t().net.unencrypted_form.into()));
     }
     if target.fragment().is_none() {
         target.set_fragment(from.fragment());
@@ -189,15 +190,15 @@ fn read_body(body: &mut ureq::Body, limit: u64, cancel: &AtomicBool) -> Result<V
             Err(e) => return Err(e.into()),
         }
     }
-    Err(io::Error::other("načítání zrušeno").into())
+    Err(io::Error::other(t().net.download_cancelled).into())
 }
 
 fn fetch_file(url: &Url) -> Result<Response, String> {
-    let path = url.to_file_path().map_err(|_| "Neplatná cesta k souboru".to_string())?;
+    let path = url.to_file_path().map_err(|_| t().storage.invalid_path.to_string())?;
     let err = |e: std::io::Error| format!("{}: {e}", path.display());
     let meta = std::fs::metadata(&path).map_err(err)?;
     if !meta.is_file() {
-        return Err(format!("{} není soubor", path.display()));
+        return Err((t().net.not_file)(&path.display()));
     }
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp") {
@@ -208,7 +209,7 @@ fn fetch_file(url: &Url) -> Result<Response, String> {
         return Ok(Response { url: url.clone(), status: 200, html, pdf: Some(Vec::new()) });
     }
     if meta.len() > MAX_BODY {
-        return Err("Soubor je příliš velký (limit 10 MB)".into());
+        return Err(t().net.file_too_big.into());
     }
     let body = std::fs::read(&path).map_err(err)?;
     let is_html = matches!(extension.as_str(), "html" | "htm" | "xhtml");

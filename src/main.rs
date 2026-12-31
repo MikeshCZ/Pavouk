@@ -14,6 +14,7 @@ mod reader;
 mod render;
 mod settings;
 mod storage;
+mod texts;
 mod youtube;
 
 use std::ffi::OsStr;
@@ -21,22 +22,7 @@ use std::io::Write;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
-const USAGE: &str = "\
-pavouk – textový prohlížeč webu
-
-Použití:
-  pavouk [--reader] [ADRESA | SOUBOR | HLEDANÝ VÝRAZ]
-  pavouk --dump [--reader] [--width N] ADRESA    vypíše stránku jako text a skončí
-
-  --reader    režim čtení: z článku zobrazí jen text bez okolí stránky
-  --style     ukázková stránka se všemi styly a prvky
-  --readme    popis programu: instalace, ovládání a omezení
-  --license   licence Pavouka i všech použitých knihoven
-  --version   číslo verze
-
-Spolu s --dump se i tyto stránky vypíšou jako text.
-
-V prohlížeči zobrazí nápovědu klávesa „?“.";
+use texts::t;
 
 fn main() -> ExitCode {
     let mut dump = false;
@@ -49,31 +35,31 @@ fn main() -> ExitCode {
     while let Some(arg) = args.next() {
         let text = arg.to_string_lossy();
         match &*text {
-            "-h" | "--help" => return print(USAGE),
+            "-h" | "--help" => return print(t().cli.usage),
             "-V" | "--version" => return print(concat!("pavouk ", env!("CARGO_PKG_VERSION"))),
             "--dump" => dump = true,
             "--reader" => reader = true,
             "--style" | "--readme" | "--license" if internal.is_some() => {
-                return fail("--style, --readme a --license nejdou spojit");
+                return fail(t().cli.one_page_only);
             }
             "--style" | "--readme" | "--license" => internal = Some(text.replace("--", "about:")),
             "--width" => match args.next().and_then(|w| w.to_str()?.parse().ok()) {
                 Some(w) => width = w,
-                None => return fail("--width potřebuje číslo"),
+                None => return fail(t().cli.width_needs_number),
             },
-            a if a.starts_with("--") => return fail(&format!("Neznámý přepínač {a}\n\n{USAGE}")),
+            a if a.starts_with("--") => return fail(&format!("{}\n\n{}", (t().cli.unknown_option)(&a), t().cli.usage)),
             _ => words.push(arg.clone()),
         }
     }
     if internal.is_some() && !words.is_empty() {
-        return fail("--style, --readme a --license se zadávají bez adresy");
+        return fail(t().cli.page_without_address);
     }
     let url = match &internal {
         Some(page) => net::parse_input(page),
         None => net::parse_argument(words.join(OsStr::new(" "))),
     };
     if dump {
-        let Some(url) = url else { return fail("Chybí adresa") };
+        let Some(url) = url else { return fail(t().cli.missing_address) };
         return match dump_page(url, width, reader) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => fail(&e),
@@ -106,7 +92,7 @@ fn dump_page(url: url::Url, width: usize, reader: bool) -> Result<(), String> {
     let page = page::Page::new(req, res);
     let article = if reader { reader::extract(&page) } else { None };
     if reader && article.is_none() {
-        eprintln!("Na stránce není článek, vypisuji ji celou");
+        eprintln!("{}", t().cli.no_article);
     }
     let mut out = std::io::stdout().lock();
     // Bez rámečků, aby se výpis dal dál zpracovat a kód z něj kopírovat.

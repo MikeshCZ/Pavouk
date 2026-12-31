@@ -262,6 +262,9 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/app/input.rs` | klávesy a myš |
 | `src/app/draw.rs` | kreslení na obrazovku |
 | `src/app/tests.rs` | testy ovládání |
+| `src/texts/mod.rs` | seznam textů, které program ukazuje, a výběr jazyka |
+| `src/texts/cs.rs` | texty v češtině |
+| `src/texts/style.cs.html` | ukázková stránka pro `--style` |
 | `src/keys.rs` | tabulka klávesových zkratek, ze které vzniká i nápověda |
 | `src/bookmarks.rs` | záložky |
 | `src/net.rs` | stahování, kódování češtiny, adresní řádek |
@@ -273,7 +276,6 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/render/mod.rs` | převod HTML na řádky textu |
 | `src/render/out.rs` | skládání slov do řádků a odsazení |
 | `src/render/table.rs` | tabulky |
-| `src/style.html` | ukázková stránka pro `--style` |
 | `src/images.rs` | stahování a příprava obrázků |
 | `src/js.rs` | načítání přes headless Firefox (WebDriver BiDi) |
 | `src/cookies.rs` | trvalé cookies |

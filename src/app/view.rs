@@ -10,6 +10,7 @@ use crate::page::Page;
 use crate::reader::{self, Article};
 use crate::render::{Item, Layout, line_text, render};
 use crate::settings::Setting;
+use crate::texts::t;
 
 const TEXT_WIDTH: u16 = 100;
 /// V režimu čtení jsou řádky kratší, lépe se sledují očima.
@@ -261,9 +262,9 @@ impl App {
         self.replace_pictures();
         self.fit();
         self.message = Some(match (self.reader, self.tabs.view().article.is_some()) {
-            (true, true) => "Režim čtení zapnutý",
-            (true, false) => "Režim čtení zapnutý, na této stránce ale článek není",
-            (false, _) => "Režim čtení vypnutý",
+            (true, true) => t().messages.reader_on,
+            (true, false) => t().messages.reader_on_no_article,
+            (false, _) => t().messages.reader_off,
         }.into());
     }
 
@@ -296,7 +297,7 @@ impl App {
                 self.replace_pictures();
                 self.images.show = show;
                 self.images.version += 1;
-                self.message = Some(format!("Obrázky {}", setting.value(show as usize)));
+                self.message = Some((t().messages.images)(&setting.value(show as usize)));
                 self.fit();
             }
             Setting::Wide => {

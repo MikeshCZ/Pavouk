@@ -5,6 +5,7 @@ use scraper::{Html, Node};
 use url::Url;
 
 use crate::net::{Request, Response};
+use crate::texts::t;
 use crate::youtube;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -130,8 +131,8 @@ impl Page {
 
     /// Sestaví požadavek z formuláře, do kterého patří pole `idx`.
     pub fn submit(&self, idx: usize) -> Result<Request, String> {
-        let form_id = self.fields[idx].form.ok_or("Pole nepatří do žádného formuláře")?;
-        let form = self.html.tree.get(form_id).ok_or("Formulář nenalezen")?;
+        let form_id = self.fields[idx].form.ok_or(t().content.field_without_form)?;
+        let form = self.html.tree.get(form_id).ok_or(t().content.form_not_found)?;
         let button = if self.fields[idx].kind == Kind::Submit {
             Some(idx)
         } else {
@@ -161,11 +162,11 @@ impl Page {
         }
 
         let action = setting("formaction", "action").trim();
-        let mut url = if action.is_empty() { self.url.clone() } else { self.resolve(action).ok_or("Neplatná adresa formuláře")? };
+        let mut url = if action.is_empty() { self.url.clone() } else { self.resolve(action).ok_or(t().content.invalid_form_address)? };
         url.set_fragment(None);
         if setting("formmethod", "method").eq_ignore_ascii_case("post") {
             if setting("formenctype", "enctype").eq_ignore_ascii_case("multipart/form-data") {
-                return Err("Formuláře typu multipart (nahrávání souborů) zatím neumím".into());
+                return Err(t().content.no_uploads.into());
             }
             return Ok(Request { url, post: Some(data), js: false });
         }
@@ -211,7 +212,7 @@ fn collect_fields(html: &Html) -> Vec<Field> {
                 }
                 "submit" | "image" => {
                     let named = [value, attr(node, "alt"), attr(node, "title"), attr(node, "aria-label")];
-                    label = named.into_iter().flatten().find(|l| !l.trim().is_empty()).unwrap_or("Odeslat").to_string();
+                    label = named.into_iter().flatten().find(|l| !l.trim().is_empty()).unwrap_or(t().content.submit).to_string();
                     Kind::Submit
                 }
                 "button" | "reset" | "file" => continue,
@@ -220,7 +221,7 @@ fn collect_fields(html: &Html) -> Vec<Field> {
             "button" if matches!(kind_attr.as_str(), "" | "submit") => {
                 label = text_of(node);
                 if label.is_empty() {
-                    label = attr(node, "aria-label").or(attr(node, "title")).unwrap_or("Odeslat").to_string();
+                    label = attr(node, "aria-label").or(attr(node, "title")).unwrap_or(t().content.submit).to_string();
                 }
                 Kind::Submit
             }

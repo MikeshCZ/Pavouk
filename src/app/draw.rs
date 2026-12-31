@@ -17,6 +17,7 @@ use crate::page::{Kind, clean};
 use crate::player::{self, Playback};
 use crate::render::{Item, Media, line_text};
 use crate::settings::Setting;
+use crate::texts::t;
 
 /// Od téhle výšky terminálu má lišta panelů vlastní rámeček.
 const FRAMED_TABS: u16 = 16;
@@ -84,13 +85,17 @@ impl App {
 
     /// Rámeček pro video nebo zvuk. Obraz do něj kreslí `mpv`, do té doby je v něm jen upozornění.
     fn draw_window(&self, buf: &mut Buffer, inner: Rect, kind: Media) {
-        let (title, text) = if kind == Media::Audio { ("Zvuk", "Načítám zvuk…") } else { ("Video", "Načítám video…") };
+        let texts = &t().screen;
+        let (title, text) = match kind {
+            Media::Audio => (texts.audio, texts.audio_loading),
+            _ => (texts.video, texts.video_loading),
+        };
         let area = Rect::new(inner.x - 1, inner.y - 1, inner.width + 2, inner.height + 2);
         // Terminál se mohl těsně před přehráním zmenšit.
         if area.intersection(buf.area) != area {
             return;
         }
-        self.draw_box(buf, area, title, "mezerník pauza   ← → posun   9 0 hlasitost   q zpět");
+        self.draw_box(buf, area, title, texts.player_keys);
         let x = inner.x + inner.width.saturating_sub(text.width() as u16) / 2;
         buf.set_string(x, inner.y + inner.height / 2, text, Style::new().fg(Color::Yellow));
     }
@@ -175,7 +180,7 @@ impl App {
                 None => {
                     let room = p.cols.min((self.area.right() - x) as usize);
                     let dim = Style::new().fg(Color::DarkGray);
-                    buf.set_stringn(x, y, shorten("     [obrázek]", room), room, dim);
+                    buf.set_stringn(x, y, shorten(&format!("     {}", t().screen.picture), room), room, dim);
                 }
             }
         }
@@ -201,8 +206,8 @@ impl App {
         let page = &self.tabs.view().page;
         let star = if self.bookmarks.contains(page.url.as_str()) { "★ " } else { "" };
         let js = if page.request.js { "[JS] " } else { "" };
-        let reading = if self.tabs.view().article.is_some() { "[Čtení] " } else { "" };
-        let title = if page.title.is_empty() { "(bez názvu)" } else { &page.title };
+        let reading = if self.tabs.view().article.is_some() { format!("{} ", t().screen.reading) } else { String::new() };
+        let title = if page.title.is_empty() { t().screen.untitled } else { &page.title };
         let bold = Style::new().add_modifier(Modifier::BOLD);
         let title = shorten(&format!("{reading}{js}{star}{title}"), (area.width as usize * 3 / 5).saturating_sub(4));
         let x = draw_label(buf, area.x + 2, area.y, &title, bold, TOP);
@@ -219,13 +224,13 @@ impl App {
         let width = area.width as usize;
         if let Mode::Prompt(p) = &self.mode {
             let label = match p.kind {
-                PromptKind::Address | PromptKind::Command => "Adresa nebo hledání: ".to_string(),
-                PromptKind::NewTab => "Nový panel – adresa nebo hledání: ".to_string(),
+                PromptKind::Address | PromptKind::Command => t().screen.address_prompt.to_string(),
+                PromptKind::NewTab => t().screen.new_tab_prompt.to_string(),
                 PromptKind::Search => "/".to_string(),
                 PromptKind::Field(i) => {
                     let f = &self.tabs.view().page.fields[i];
                     let name = if f.label.is_empty() { clean(&f.name) } else { f.label.clone() };
-                    let hint = if f.kind == Kind::TextArea { " (Alt+Enter = nový řádek)" } else { "" };
+                    let hint = if f.kind == Kind::TextArea { t().screen.new_line_hint } else { "" };
                     format!("{}{hint}: ", shorten(&name, width / 4))
                 }
             };
@@ -257,25 +262,26 @@ impl App {
         let lines = self.tabs.view().layout.lines.len();
         let max = lines.saturating_sub(self.tabs.view().look.height);
         let percent = (self.tabs.view().scroll * 100).checked_div(max);
-        let position = percent.map_or_else(|| "vše".to_string(), |p| format!("{p} %"));
+        let position = percent.map_or_else(|| t().screen.whole_page.to_string(), |p| (t().screen.percent)(&p));
         let start = area.right() - position.width() as u16 - 4;
         let dim = Style::new().fg(Color::DarkGray);
         draw_label(buf, start, area.y, &position, dim, BOTTOM);
 
         let (text, style) = if let Mode::Hints { typed, new_tab } = &self.mode {
-            let to = if *new_tab { " do nového panelu" } else { "" };
-            (format!("Číslo odkazu{to}: {typed}"), Style::new().add_modifier(Modifier::BOLD))
+            let label = if *new_tab { t().screen.link_number_new_tab } else { t().screen.link_number };
+            (label(typed), Style::new().add_modifier(Modifier::BOLD))
         } else if let Mode::Prefix(first) = self.mode {
             let keys = match first {
-                'g' => "g začátek   t T panely   h domů   x výchozí aplikace",
-                'z' => "i obrázky   w šířka   r čtení",
-                _ => "y zkopírovat adresu stránky",
+                'g' => t().screen.after_g,
+                'z' => t().screen.after_z,
+                _ => t().screen.after_y,
             };
             (format!("{first}:  {keys}"), Style::new().add_modifier(Modifier::BOLD))
         } else if let Some(l) = &self.tabs.current().loading {
             let frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
             let tick = l.since.elapsed().as_millis() as usize / 80 % frames.len();
-            (format!("{} Načítám{} {}  (Esc zruší)", frames[tick], if l.request.js { " přes Firefox" } else { "" }, l.request.url), Style::new().fg(Color::Yellow))
+            let label = if l.request.js { t().screen.loading_firefox } else { t().screen.loading };
+            (format!("{} {}", frames[tick], label(&l.request.url)), Style::new().fg(Color::Yellow))
         } else if let Some(m) = &self.message {
             (m.clone(), Style::new().fg(Color::Yellow))
         } else {
@@ -284,10 +290,10 @@ impl App {
                     let url = self.tabs.view().page.resolve(href).map_or_else(|| clean(href), |u| u.to_string());
                     (url, Style::new().fg(Color::Blue))
                 }
-                Some(Item::Media { kind: Media::Document, .. }) => ("Enter otevře, gx použije výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
-                Some(Item::Media { .. }) => ("Enter přehraje, gx použije výchozí aplikaci".into(), Style::new().fg(Color::Cyan)),
-                Some(Item::Field(_)) => ("Enter upraví nebo stiskne, s odešle formulář".into(), dim),
-                None => (": adresa   f odkazy   / hledat   h zpět   ? nápověda   q konec".into(), dim),
+                Some(Item::Media { kind: Media::Document, .. }) => (t().screen.on_document.into(), Style::new().fg(Color::Cyan)),
+                Some(Item::Media { .. }) => (t().screen.on_media.into(), Style::new().fg(Color::Cyan)),
+                Some(Item::Field(_)) => (t().screen.on_field.into(), dim),
+                None => (t().screen.on_page.into(), dim),
             }
         };
         let room = start.saturating_sub(area.x + 5) as usize;
@@ -322,7 +328,8 @@ impl App {
         // Pod seznamem je prázdný řádek a vysvětlivka k vybranému nastavení.
         let (w, h) = (62.min(self.area.width), (count + 4).min(self.area.height));
         let area = Rect::new(self.area.x + (self.area.width - w) / 2, self.area.y + (self.area.height - h) / 2, w, h);
-        self.draw_box(buf, area, "Nastavení", "↑ ↓ výběr   Enter přepne   Esc zavře");
+        let texts = &t().settings;
+        self.draw_box(buf, area, texts.title, texts.keys);
         let inner = area.inner(Margin::new(1, 1));
         let room = inner.width.saturating_sub(2) as usize;
         let dim = Style::new().fg(Color::DarkGray);
@@ -335,7 +342,7 @@ impl App {
             let label = setting.label();
             let text = format!("{label}{}   {}", " ".repeat(widest - label.width()), setting.value(self.choice(setting)));
             let end = buf.set_stringn(line.x + 1, line.y, shorten(&text, room), room, Style::default()).0;
-            let shortcut = setting.shortcut().map(|c| format!("klávesy {c}")).unwrap_or_default();
+            let shortcut = setting.shortcut().map(|c| (texts.shortcut)(&c)).unwrap_or_default();
             let x = line.right().saturating_sub(shortcut.width() as u16 + 1);
             if x > end {
                 buf.set_string(x, line.y, shortcut, dim);
@@ -348,19 +355,17 @@ impl App {
             let output = player::video_output(self.video_protocol());
             let hint = match Setting::ALL[index] {
                 Setting::Images => match self.images.show {
-                    Show::Best if self.text_only() => "Tento terminál je umí jen ze znaků.",
-                    Show::Best => "Když se nezobrazují správně, přepni je na znaky.",
-                    Show::Text => "Hrubší obraz, ale funguje v každém terminálu.",
-                    Show::Nothing => "Na stránce zůstanou jen jejich popisky.",
+                    Show::Best if self.text_only() => texts.images_only_text,
+                    Show::Best => texts.images_best,
+                    Show::Text => texts.images_text,
+                    Show::Nothing => texts.images_nothing,
                 }
                 .into(),
-                Setting::Wide => "Kratší řádky se lépe čtou, delší využijí široký terminál.".into(),
-                Setting::Reader => "Z článku nechá jen text bez okolí stránky.".into(),
-                Setting::TextVideo if self.text_only() => {
-                    format!("mpv {output}. Tento terminál nic lepšího neumí.")
-                }
-                Setting::TextVideo if self.text_video => format!("mpv {output}. Hrubší obraz, ale funguje všude."),
-                Setting::TextVideo => format!("mpv {output}. Když video nejde, přepni na znaky."),
+                Setting::Wide => texts.wide_hint.into(),
+                Setting::Reader => texts.reader_hint.into(),
+                Setting::TextVideo if self.text_only() => (texts.video_only_text)(&output),
+                Setting::TextVideo if self.text_video => (texts.video_text)(&output),
+                Setting::TextVideo => (texts.video_best)(&output),
             };
             buf.set_stringn(inner.x + 1, inner.bottom() - 1, shorten(&hint, room), room, dim);
         }

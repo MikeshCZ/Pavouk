@@ -12,6 +12,7 @@ use crate::net::{self, Request};
 use crate::page::Kind;
 use crate::pages::about;
 use crate::settings::Setting;
+use crate::texts::t;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum PromptKind {
@@ -131,7 +132,7 @@ impl App {
         }
         match keys::action(&format!("{first}{second}")) {
             Some(action) => self.act(action, false),
-            None => self.message = Some(format!("Zkratka {first}{second} tu není")),
+            None => self.message = Some((t().messages.unknown_shortcut)(&format!("{first}{second}"))),
         }
     }
 
@@ -153,7 +154,7 @@ impl App {
             Action::Bottom => view.scroll_to(usize::MAX),
             Action::MainContent => match view.layout.main {
                 Some(line) => view.scroll_to(line),
-                None => self.message = Some("Stránka nemá vyznačený hlavní obsah".into()),
+                None => self.message = Some(t().messages.no_main_content.into()),
             },
             Action::Search => self.prompt(PromptKind::Search, ""),
             Action::FindNext => self.find(true, false),
@@ -170,20 +171,20 @@ impl App {
             Action::Activate => self.activate(),
             Action::EditField => self.edit_field(),
             Action::Hints | Action::HintsNewTab if view.visible_items().is_empty() => {
-                self.message = Some("Na obrazovce není žádný odkaz".into());
+                self.message = Some(t().messages.no_link_on_screen.into());
             }
             Action::Hints => self.mode = Mode::Hints { typed: String::new(), new_tab: false },
             Action::HintsNewTab => self.mode = Mode::Hints { typed: String::new(), new_tab: true },
             Action::SubmitForm => match view.focused_field() {
                 Some(field) => self.submit(field),
-                None => self.message = Some("Nejdřív vyber pole formuláře klávesou Tab".into()),
+                None => self.message = Some(t().messages.select_field_first.into()),
             },
             Action::Back => self.history(true),
             Action::Forward => self.history(false),
             Action::Home => self.navigate(about("home"), Nav::Push),
             Action::Reload if view.page.request.post.is_some() && !confirmed => {
                 self.unconfirmed = Some(action);
-                self.message = Some("Stránka vznikla odesláním formuláře. Odeslat ho znovu? Potvrď dalším r".into());
+                self.message = Some(t().messages.confirm_resend.into());
             }
             Action::Reload => {
                 let request = view.page.request.clone();
@@ -195,7 +196,7 @@ impl App {
             Action::Cancel => {
                 view.focus = None;
                 if self.tabs.current_mut().loading.take().is_some() {
-                    self.message = Some("Načítání zrušeno".into());
+                    self.message = Some(t().messages.loading_cancelled.into());
                 }
                 self.search.clear();
             }
@@ -203,7 +204,7 @@ impl App {
             Action::NewTab => self.prompt(PromptKind::NewTab, ""),
             Action::OpenInBackground => match view.focus {
                 Some(item) => self.open_in_background(item),
-                None => self.message = Some("Nejdřív vyber odkaz klávesou Tab".into()),
+                None => self.message = Some(t().messages.select_link_first.into()),
             },
             Action::PreviousTab => self.step_tab(false),
             Action::NextTab => self.step_tab(true),
@@ -219,13 +220,13 @@ impl App {
             Action::Settings => self.mode = Mode::Settings { index: 0 },
             Action::ClearCookies if confirmed => {
                 self.message = Some(match self.cookies.clear(&self.agent) {
-                    Ok(()) => "Cookies smazány".into(),
-                    Err(e) => format!("Cookies se nepodařilo smazat: {e}"),
+                    Ok(()) => t().messages.cookies_cleared.into(),
+                    Err(e) => (t().messages.cookies_not_cleared)(&e),
                 });
             }
             Action::ClearCookies => {
                 self.unconfirmed = Some(action);
-                self.message = Some("Smazat všechny cookies a odhlásit se ze všech webů? Potvrď znovu C".into());
+                self.message = Some(t().messages.confirm_clear_cookies.into());
             }
         }
     }
@@ -242,7 +243,7 @@ impl App {
                 let setting = Setting::ALL[index];
                 self.step(setting, key.code != KeyCode::Left);
                 if let Err(e) = self.settings.set(setting, self.choice(setting)) {
-                    self.message = Some(format!("Změna platí jen do ukončení, uložit ji nejde: {e}"));
+                    self.message = Some((t().storage.settings_not_saved)(&e));
                 }
                 index
             }
@@ -277,7 +278,7 @@ impl App {
         let n: usize = typed.parse().unwrap_or(0);
         if n == 0 || n > items.len() {
             self.mode = Mode::Normal;
-            self.message = Some("Takové číslo tu není".into());
+            self.message = Some(t().messages.no_such_number.into());
         } else if confirm || n * 10 > items.len() {
             self.mode = Mode::Normal;
             if new_tab {
@@ -345,8 +346,8 @@ impl App {
         }
         match self.tabs.view_mut().find(&self.search, forward, include_current) {
             Found::Moved => {}
-            Found::AlreadyVisible => self.message = Some("Další výskyty jsou už na obrazovce".into()),
-            Found::Nowhere => self.message = Some(format!("„{}“ na stránce není", self.search)),
+            Found::AlreadyVisible => self.message = Some(t().messages.already_visible.into()),
+            Found::Nowhere => self.message = Some((t().messages.not_found)(&self.search)),
         }
     }
 

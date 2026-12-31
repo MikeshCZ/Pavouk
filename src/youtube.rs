@@ -5,6 +5,7 @@ use url::Url;
 
 use crate::page::{attr, tag};
 use crate::pages::escape;
+use crate::texts::t;
 
 /// Adresa videa v jednotném tvaru. Z původní zůstane jen ověřené číslo videa a čas, od kterého se má přehrát,
 /// takže se dá bezpečně předat jinému programu.
@@ -44,7 +45,7 @@ pub fn page(original: &Html, video: &Url) -> String {
         attr(node, content).map(str::trim).filter(|s| !s.is_empty()).map(escape)
     };
     // Smazané nebo soukromé video název nemá.
-    let title = find("meta", "property", "og:title", "content").unwrap_or_else(|| "Video na YouTube".into());
+    let title = find("meta", "property", "og:title", "content").unwrap_or_else(|| t().pages.youtube_video.into());
     let mut html = format!(
         "<title>{title} - YouTube</title><h1>{title}</h1><iframe src=\"{}\" title=\"{title}\"></iframe>",
         escape(video.as_str())
