@@ -1,5 +1,6 @@
 //! Interaktivní rozhraní: stav programu a hlavní smyčka.
 
+mod download;
 mod draw;
 mod input;
 mod media;
@@ -11,6 +12,7 @@ mod tests;
 mod view;
 
 use std::io::{self, IsTerminal};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
@@ -28,6 +30,7 @@ use self::tabs::{Nav, Tab, Tabs};
 use self::view::{Look, View};
 use crate::bookmarks::Bookmarks;
 use crate::cookies::Cookies;
+use crate::download::Download;
 use crate::images::{self, Show, Store};
 use crate::js;
 use crate::keys::Action;
@@ -55,6 +58,10 @@ struct App {
     rx: Receiver<(u64, Result<Response, String>)>,
     search: String,
     bookmarks: Bookmarks,
+    /// Rozběhnutá stahování. Zahozením programu se zruší.
+    downloads: Vec<Download>,
+    download_dir: Option<PathBuf>,
+    default_download_dir: Option<PathBuf>,
     settings: Settings,
     wide: bool,
     reader: bool,
@@ -77,7 +84,8 @@ struct App {
     quit: bool,
 }
 
-pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
+/// `download_dir` je složka pro stažené soubory, která platí jen do ukončení.
+pub fn run(url: Option<Url>, reader: bool, download_dir: Option<PathBuf>) -> io::Result<()> {
     if !io::stdout().is_terminal() {
         return Err(io::Error::other(t().cli.needs_terminal));
     }
@@ -105,6 +113,7 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
         let mut app = App::new(area, picker, Paths::of_user());
         app.reader |= reader;
         app.shared_memory = shared_memory;
+        app.download_dir = download_dir.or(app.download_dir.take());
         if let Some(url) = url {
             // Navigace zprávu smaže, varování o cookies a záložkách ale musí být vidět.
             let warning = app.message.take();
@@ -118,7 +127,13 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
             terminal.draw(|f| app.draw(f))?;
             let wait = if app.playback.is_some() {
                 0
-            } else if app.tabs.loading() || app.images.busy() { 80 } else { 1000 };
+            } else if app.tabs.loading() || app.images.busy() {
+                80
+            } else if app.downloads.is_empty() {
+                1000
+            } else {
+                250
+            };
             if event::poll(Duration::from_millis(wait))? {
                 app.event(event::read()?);
                 while !app.quit && app.playback.is_none() && event::poll(Duration::ZERO)? {
@@ -139,6 +154,7 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
                 app.redraw = true;
             }
             app.images.collect();
+            app.collect_downloads();
             app.fit();
         }
         // Terminál se teprve obnoví, chybu pak vypíše main.
@@ -185,6 +201,9 @@ impl App {
             rx,
             search: String::new(),
             bookmarks,
+            downloads: Vec::new(),
+            download_dir: settings.download_dir().or(paths.downloads.clone()),
+            default_download_dir: paths.downloads,
             wide: on(Setting::Wide),
             reader: on(Setting::Reader),
             text_video: on(Setting::TextVideo),

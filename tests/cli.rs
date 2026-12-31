@@ -38,6 +38,18 @@ fn refuses_to_run_without_terminal() {
 }
 
 #[test]
+fn checks_download_folder() {
+    let error = |args: &[&str]| text(&pavouk(args).stderr);
+    assert_eq!(error(&["--download-dir"]), "--download-dir potřebuje složku\n");
+    assert_eq!(error(&["--download-dir", ""]), "--download-dir potřebuje složku\n");
+    assert!(error(&["--download-dir", "Cargo.toml"]).ends_with("Cargo.toml není složka\n"));
+    // Složka se vytvoří až při stažení.
+    let missing = format!("{}/nova-slozka", env!("CARGO_TARGET_TMPDIR"));
+    assert!(error(&["--download-dir", &missing]).starts_with("Pavouk potřebuje terminál"));
+    assert!(!std::path::Path::new(&missing).exists());
+}
+
+#[test]
 fn survives_closed_pipe() {
     for switch in ["--help", "--version", "--neznamy"] {
         let closed = || {

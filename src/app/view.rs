@@ -300,6 +300,7 @@ impl App {
             Setting::Reader => self.reader.into(),
             Setting::TextVideo => self.text_video.into(),
             Setting::Language => self.language,
+            Setting::DownloadDir => 0,
         }
     }
 
@@ -332,6 +333,7 @@ impl App {
             }
             Setting::Reader => self.toggle_reader(),
             Setting::TextVideo => self.text_video = !self.text_video,
+            Setting::DownloadDir => {}
             Setting::Language => {
                 self.language = (self.language + step) % count;
                 texts::choose(self.language);

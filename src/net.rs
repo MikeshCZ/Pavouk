@@ -99,7 +99,7 @@ fn fetch_http(agent: &ureq::Agent, req: &Request, documents: bool, cancel: &Atom
     Ok(Response { html: to_html(&body, &content_type, &url), url, status, pdf: None })
 }
 
-type HttpResponse = ureq::http::Response<ureq::Body>;
+pub type HttpResponse = ureq::http::Response<ureq::Body>;
 
 /// Odešle požadavek a dojde až na konec přesměrování. Vrací i konečnou adresu s kotvou.
 fn follow(agent: &ureq::Agent, req: &Request, limit: Option<Duration>, cancel: &AtomicBool) -> Result<(HttpResponse, Url), String> {
@@ -147,6 +147,18 @@ fn send(agent: &ureq::Agent, url: &Url, post: Option<&[(String, String)]>, limit
 
 /// Časové limity a hlavičky společné všem stránkám.
 fn prepare<Body>(request: ureq::RequestBuilder<Body>, limit: Option<Duration>) -> ureq::RequestBuilder<Body> {
+    limited(request, limit).header("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5")
+}
+
+/// Vyžádá si soubor ke stažení. Trvat smí libovolně dlouho, dokud data přicházejí.
+pub fn request_file(agent: &ureq::Agent, url: &Url) -> Result<HttpResponse, ureq::Error> {
+    let mut url = url.clone();
+    url.set_fragment(None);
+    // Bez komprese je předem známá velikost.
+    limited(agent.get(url.as_str()), None).header("Accept", "*/*").header("Accept-Encoding", "identity").call()
+}
+
+fn limited<Body>(request: ureq::RequestBuilder<Body>, limit: Option<Duration>) -> ureq::RequestBuilder<Body> {
     request
         .config()
         .timeout_global(limit)
@@ -154,7 +166,6 @@ fn prepare<Body>(request: ureq::RequestBuilder<Body>, limit: Option<Duration>) -
         .timeout_recv_response(TIMEOUT)
         .timeout_per_read(TIMEOUT)
         .build()
-        .header("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5")
         .header("Accept-Language", t().accept_language)
 }
 
@@ -249,7 +260,7 @@ pub fn fetch_image(agent: &ureq::Agent, url: &Url, referer: Option<&str>) -> Opt
     res.body_mut().with_config().limit(MAX_BODY).read_to_vec().ok()
 }
 
-fn mime_of(content_type: &str) -> String {
+pub fn mime_of(content_type: &str) -> String {
     content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase()
 }
 

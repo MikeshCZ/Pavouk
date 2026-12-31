@@ -54,9 +54,10 @@ pub fn page(original: &Html, video: &Url) -> String {
         // Stejně označené jsou i odkazy na video a náhled.
         let mut links = original.tree.root().descendants().filter(|n| attr(*n, "itemprop") == Some("url"));
         let channel = links.find_map(|n| attr(n, "href").filter(|h| h.contains("youtube.com/@") || h.contains("youtube.com/channel/")));
+        let label = t().pages.youtube_author;
         html += &match channel {
-            Some(link) => format!("<p>Autor: <a href=\"{}\">{author}</a></p>", escape(link)),
-            None => format!("<p>Autor: {author}</p>"),
+            Some(link) => format!("<p>{label}: <a href=\"{}\">{author}</a></p>", escape(link)),
+            None => format!("<p>{label}: {author}</p>"),
         };
     }
     if let Some(image) = find("meta", "property", "og:image", "content") {
@@ -138,6 +139,9 @@ mod tests {
         assert!(!text.contains("původní"));
         assert_eq!(items[1..], [Item::Link("http://www.youtube.com/@autor".into())]);
         assert!(load("", 200, false).1.contains("[▶ video: Video na YouTube]"));
+        crate::texts::choose(2);
+        assert!(load(html, 200, false).1.contains("Author: Autorka"));
+        crate::texts::choose(1);
         // Stránka po proběhnutí skriptů už obsah má a chybové hlášení se nemá schovat.
         assert!(load(html, 200, true).1.contains("původní"));
         assert!(load(html, 404, false).1.contains("původní"));

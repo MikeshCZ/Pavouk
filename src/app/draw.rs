@@ -75,7 +75,7 @@ impl App {
         if let Mode::Select { field, index } = self.mode {
             self.draw_select(frame.buffer_mut(), field, index);
         }
-        if let Mode::Settings { index } = self.mode {
+        if let Some(index) = self.settings_index() {
             self.draw_settings(frame.buffer_mut(), index);
         }
         if let Some(outline) = self.outline() {
@@ -162,7 +162,7 @@ impl App {
         // Čísla odkazů ani výběr by přes obrázek nebyly vidět, tak ho na chvíli nahradí popisek.
         let show = match &self.mode {
             Mode::Normal | Mode::Prefix(_) => true,
-            Mode::Prompt(p) => !matches!(p.kind, PromptKind::Heading(_)),
+            Mode::Prompt(p) => !matches!(p.kind, PromptKind::Heading(_) | PromptKind::DownloadDir),
             _ => false,
         };
         let scroll = self.tabs.view().scroll;
@@ -237,6 +237,7 @@ impl App {
                 PromptKind::Address | PromptKind::Command => t().screen.address_prompt.to_string(),
                 PromptKind::NewTab => t().screen.new_tab_prompt.to_string(),
                 PromptKind::Search => "/".to_string(),
+                PromptKind::DownloadDir => t().downloads.folder_prompt.to_string(),
                 PromptKind::Heading(_) => t().outline.prompt.to_string(),
                 PromptKind::Field(i) => {
                     let f = &self.tabs.view().page.fields[i];
@@ -277,12 +278,22 @@ impl App {
         let start = area.right() - position.width() as u16 - 4;
         let dim = Style::new().fg(Color::DarkGray);
         draw_label(buf, start, area.y, &position, dim, BOTTOM);
+        // V úzkém okně by na zprávy nezbylo místo.
+        let progress = self.download_progress().map(|text| (start.saturating_sub(text.width() as u16 + 2), text));
+        let start = match progress.filter(|(x, _)| *x >= area.x + 16) {
+            Some((x, text)) => {
+                draw_label(buf, x, area.y, &text, Style::new().fg(Color::Cyan), BOTTOM);
+                x
+            }
+            None => start,
+        };
 
         let (text, style) = if let Mode::Hints { typed, new_tab } = &self.mode {
             let label = if *new_tab { t().screen.link_number_new_tab } else { t().screen.link_number };
             (label(typed), Style::new().add_modifier(Modifier::BOLD))
         } else if let Mode::Prefix(first) = self.mode {
             let keys = match first {
+                'g' if !self.downloads.is_empty() => &(t().screen.after_g_downloading.to_owned() + t().screen.after_g),
                 'g' => t().screen.after_g,
                 'z' => t().screen.after_z,
                 _ => t().screen.after_y,
@@ -334,21 +345,22 @@ impl App {
         }
     }
 
-    /// Dotaz, jestli skončit s více otevřenými panely.
+    /// Dotaz, jestli skončit s více otevřenými panely nebo rozběhnutým stahováním.
     fn draw_quit(&self, buf: &mut Buffer, yes: bool) {
         let texts = &t().quit;
-        let tabs = (texts.tabs)(&self.tabs.len());
+        let tabs = (self.tabs.len() > 1).then(|| (texts.tabs)(&self.tabs.len()));
+        let downloads = (!self.downloads.is_empty()).then(|| (texts.downloads)(&self.downloads.len()));
+        let mut lines: Vec<&str> = tabs.iter().chain(&downloads).map(String::as_str).chain([texts.question, ""]).collect();
         // Vychází z celého terminálu, ať se odpovědi vejdou i do nízkého okna, kde na stránku zbývá jediný řádek.
         let full = buf.area;
-        let widest = [tabs.width(), texts.question.width(), texts.keys.width() + 2].into_iter().max().unwrap_or(0);
-        let (w, h) = ((widest as u16 + 6).min(full.width), 6.min(full.height));
+        let widest = lines.iter().map(|l| l.width()).max().unwrap_or(0).max(texts.keys.width() + 2);
+        let (w, h) = ((widest as u16 + 6).min(full.width), (lines.len() as u16 + 3).min(full.height));
         let area = Rect::new(full.x + (full.width - w) / 2, full.y + (full.height - h) / 2, w, h);
         self.draw_box(buf, area, texts.title, texts.keys);
         let inner = area.inner(Margin::new(2, 1));
         let room = inner.width as usize;
-        let mut lines = vec![tabs.as_str(), texts.question, ""];
         // Kde není místo, stačí samotná otázka.
-        if inner.height < 4 {
+        if (inner.height as usize) <= lines.len() {
             lines = vec![texts.question];
         }
         for (y, line) in (inner.y..).zip(lines) {
@@ -411,7 +423,12 @@ impl App {
         for (row, (i, setting)) in Setting::ALL.into_iter().enumerate().skip(first).take(rows as usize).enumerate() {
             let line = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
             let label = setting.label();
-            let text = format!("{label}{}   {}", " ".repeat(widest - label.width()), setting.value(self.choice(setting)));
+            let value = match setting {
+                // Z dlouhé cesty je důležitější konec.
+                Setting::DownloadDir => shorten_start(&clean(&self.download_dir_text()), room.saturating_sub(widest + 3)),
+                _ => setting.value(self.choice(setting)).to_string(),
+            };
+            let text = format!("{label}{}   {value}", " ".repeat(widest - label.width()));
             let end = buf.set_stringn(line.x + 1, line.y, shorten(&text, room), room, Style::default()).0;
             let shortcut = setting.shortcut().map(|c| (texts.shortcut)(&c)).unwrap_or_default();
             let x = line.right().saturating_sub(shortcut.width() as u16 + 1);
@@ -434,6 +451,7 @@ impl App {
                 .into(),
                 Setting::Wide => texts.wide_hint.into(),
                 Setting::Reader => texts.reader_hint.into(),
+                Setting::DownloadDir => texts.download_dir_hint.into(),
                 Setting::Language => texts.language_hint.into(),
                 Setting::TextVideo if self.text_only() => (texts.video_only_text)(&output),
                 Setting::TextVideo if self.text_video => (texts.video_text)(&output),
@@ -506,6 +524,12 @@ fn shorten(s: &str, room: usize) -> String {
     out
 }
 
+/// Zkrátí text od začátku.
+fn shorten_start(s: &str, room: usize) -> String {
+    let reversed = |s: &str| s.chars().rev().collect::<String>();
+    reversed(&shorten(&reversed(s), room))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -535,5 +559,6 @@ mod tests {
         assert_eq!(shorten("abcdef", 4), "abc…");
         assert_eq!(shorten("abc", 3), "abc");
         assert_eq!(shorten("abc", 0), "");
+        assert_eq!(shorten_start("~/a/bcd", 4), "…bcd");
     }
 }

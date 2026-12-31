@@ -131,16 +131,20 @@ pub fn image_page(url: &Url) -> String {
     let name = url.path_segments().and_then(|mut s| s.next_back()).unwrap_or("");
     let name = percent_encoding::percent_decode_str(name).decode_utf8_lossy();
     let name = escape(if name.is_empty() { t().pages.image } else { &name });
-    format!("<title>{name}</title><img src=\"{}\" alt=\"{name}\">", escape(url.as_str()))
+    // Jako odkaz jde obrázek vybrat a stáhnout.
+    let url = escape(url.as_str());
+    format!("<title>{name}</title><a href=\"{url}\"><img src=\"{url}\" alt=\"{name}\"></a>")
 }
 
 pub fn binary_notice(url: &Url, mime: &str) -> String {
     let texts = &t().pages;
+    let download = if matches!(url.scheme(), "http" | "https") { texts.download } else { "" };
     format!(
-        "<title>{title}</title><h1>{title}</h1><p>{}</p><p>{}</p>",
+        "<title>{title}</title><h1>{title}</h1><p>{}</p><p>{} {download}</p><p><a href=\"{url}\">{url}</a></p>",
         (texts.unknown_type)(&escape(mime)),
-        (texts.open_elsewhere)(&escape(url.as_str())),
-        title = texts.not_text
+        texts.open_elsewhere,
+        title = texts.not_text,
+        url = escape(url.as_str()),
     )
 }
 

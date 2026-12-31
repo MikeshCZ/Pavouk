@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use crate::storage;
 use crate::texts::t;
 
-/// Hlavní nastavení programu. Každé má pár možností, označují se pořadím.
+/// Hlavní nastavení programu. Až na složku má každé pár možností, označují se pořadím.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Setting {
     Images,
@@ -16,13 +16,20 @@ pub enum Setting {
     Reader,
     /// Video skládat vždy ze znaků, i když terminál hlásí, že umí víc.
     TextVideo,
+    /// Složka pro stažené soubory. Jediné nastavení, které nemá možnosti, ale píše se.
+    DownloadDir,
     /// Jazyk rozhraní.
     Language,
 }
 
 impl Setting {
     /// Pořadí v nabídce.
-    pub const ALL: [Self; 5] = [Self::Images, Self::Wide, Self::Reader, Self::TextVideo, Self::Language];
+    pub const ALL: [Self; 6] =
+        [Self::Images, Self::Wide, Self::Reader, Self::TextVideo, Self::DownloadDir, Self::Language];
+
+    pub fn position(self) -> usize {
+        Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
+    }
 
     /// Jméno v souboru.
     fn key(self) -> &'static str {
@@ -31,6 +38,7 @@ impl Setting {
             Self::Wide => "wide",
             Self::Reader => "reader",
             Self::TextVideo => "text_video",
+            Self::DownloadDir => "download_dir",
             Self::Language => "language",
         }
     }
@@ -41,6 +49,7 @@ impl Setting {
             Self::Wide => t().settings.wide.label,
             Self::Reader => t().settings.reader.label,
             Self::TextVideo => t().settings.text_video.label,
+            Self::DownloadDir => t().settings.download_dir,
             Self::Language => t().settings.language.label,
         }
     }
@@ -54,6 +63,7 @@ impl Setting {
             Self::Wide => (vec![false.into(), true.into()], &texts.wide.values),
             Self::Reader => (vec![false.into(), true.into()], &texts.reader.values),
             Self::TextVideo => (vec![false.into(), true.into()], &texts.text_video.values),
+            Self::DownloadDir => (Vec::new(), &[]),
             // Pořadí odpovídá `texts::choose`.
             Self::Language => (vec!["auto".into(), "cs".into(), "en".into()], &texts.language.values),
         };
@@ -75,7 +85,7 @@ impl Setting {
             Self::Images => Some("zi"),
             Self::Wide => Some("zw"),
             Self::Reader => Some("zr"),
-            Self::TextVideo | Self::Language => None,
+            Self::TextVideo | Self::DownloadDir | Self::Language => None,
         }
     }
 }
@@ -103,11 +113,29 @@ impl Settings {
 
     /// Uloží jednu možnost. Mění čerstvě načtený soubor, takže změny jiných spuštěných Pavouků zachová.
     pub fn set(&mut self, setting: Setting, choice: usize) -> io::Result<()> {
+        self.write(setting, Some(setting.choices()[choice].0.clone()))
+    }
+
+    /// Uložená složka pro stažené soubory.
+    pub fn download_dir(&self) -> Option<PathBuf> {
+        let saved = self.saved.get(Setting::DownloadDir.key())?.as_str()?;
+        Some(PathBuf::from(saved)).filter(|path| path.is_absolute())
+    }
+
+    /// Uloží složku pro stažené soubory, `None` vrátí výchozí.
+    pub fn set_download_dir(&mut self, dir: Option<&Path>) -> io::Result<()> {
+        self.write(Setting::DownloadDir, dir.map(|path| path.to_string_lossy().into()))
+    }
+
+    fn write(&mut self, setting: Setting, value: Option<Value>) -> io::Result<()> {
         let path = self.path.as_ref().ok_or_else(|| io::Error::other(t().storage.no_home_reason))?;
         let _lock = storage::lock(path)?;
         // Vadný soubor se nepřepisuje, ať se dá zachránit.
         let mut saved = read(path)?;
-        saved.insert(setting.key().into(), setting.choices()[choice].0.clone());
+        match value {
+            Some(value) => saved.insert(setting.key().into(), value),
+            None => saved.remove(setting.key()),
+        };
         storage::replace(path, &serde_json::to_vec_pretty(&saved)?)?;
         self.saved = saved;
         Ok(())
@@ -136,18 +164,24 @@ mod tests {
 
         let ((mut a, warning), (mut b, _)) = (load(), load());
         assert_eq!(warning, None);
-        assert_eq!(values(), [0, 0, 0, 0, 0]);
+        assert_eq!(values(), [0, 0, 0, 0, 0, 0]);
         a.set(Setting::TextVideo, 1).unwrap();
         b.set(Setting::Images, 2).unwrap();
-        assert_eq!(values(), [2, 0, 0, 1, 0]);
+        assert_eq!(values(), [2, 0, 0, 1, 0, 0]);
         b.set(Setting::Images, 1).unwrap();
-        assert_eq!(values(), [1, 0, 0, 1, 0]);
+        assert_eq!(values(), [1, 0, 0, 1, 0, 0]);
 
         // Neznámé klíče mohla uložit novější verze.
         std::fs::write(&path, r#"{"nove": 1, "images": false, "wide": "ano", "reader": true, "language": "en"}"#).unwrap();
-        assert_eq!(values(), [2, 0, 1, 0, 2]);
+        assert_eq!(values(), [2, 0, 1, 0, 0, 2]);
         a.set(Setting::Reader, 0).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().contains("nove"));
+
+        assert_eq!(a.download_dir(), None);
+        a.set_download_dir(Some(Path::new("/data/žluté"))).unwrap();
+        assert_eq!(load().0.download_dir(), Some("/data/žluté".into()));
+        a.set_download_dir(None).unwrap();
+        assert_eq!(load().0.download_dir(), None);
 
         std::fs::write(&path, "nesmysl").unwrap();
         assert!(load().1.is_some());

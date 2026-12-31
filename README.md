@@ -41,6 +41,7 @@ Kliknutím se obrázek zvětší.
 - osnova stránky pro rychlý skok na nadpis
 - formuláře a trvalé cookies
 - obrázky PNG, JPEG, GIF a WebP přes sixel, kitty nebo iTerm2 protokol, jinde složené ze znaků
+- stahování souborů na pozadí
 - zvuk, video a dokumenty PDF přímo v terminálu přes volitelné programy, jinak ve výchozí aplikaci
 - videa z YouTube přes `mpv` a `yt-dlp`, na jejich stránce i vložená jinde
 - režim čtení, který z článku nechá jen text bez okolí stránky
@@ -130,6 +131,7 @@ pavouk cs.wikipedia.org                  # adresa, soubor nebo hledaný výraz
 pavouk stranka.html                      # soubor z aktuální složky má přednost před webem
 pavouk --reader cs.wikipedia.org         # spustit v režimu čtení
 pavouk --dump --width 80 michalsara.cz   # výpis do textu, jde spojit s --reader
+pavouk --download-dir ~/Data             # kam se do ukončení mají ukládat stažené soubory
 pavouk --style                           # ukázka všech stylů a prvků, které umí zobrazit
 pavouk --readme                          # tento popis přímo v Pavoukovi
 pavouk --license                         # licence Pavouka i všech použitých knihoven
@@ -170,6 +172,8 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vyc
 | `J` | načíst stránku přes Firefox i s JavaScriptem |
 | `yy` | zkopírovat adresu stránky do schránky |
 | `gx` | otevřít odkaz, zvuk, video, PDF nebo celou stránku ve výchozí aplikaci |
+| `gd` | stáhnout vybraný odkaz, zvuk, video nebo PDF |
+| `gc` | zrušit naposledy přidané stahování |
 | `Esc` | zrušit načítání nebo výběr |
 
 **Panely**
@@ -193,7 +197,7 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vyc
 | `zw` | přepnout šířku textu |
 | `S` | nastavení |
 | `C` `C` | smazat všechny uložené cookies (druhý stisk potvrzuje) |
-| `q`, `:q` | konec, při více otevřených panelech až po potvrzení |
+| `q`, `:q` | konec, při více panelech nebo stahování až po potvrzení |
 | `Ctrl+C` | konec bez dotazu |
 
 Kopírování přes `yy` používá na macOS `pbcopy`, na Linuxu `wl-copy`, `xclip` nebo `xsel`. Přes SSH, nebo když tyto programy chybí, o zkopírování požádá terminál (OSC 52). Ten to musí umět a mít povolené, v tmuxu je navíc potřeba `set -g set-clipboard on`.
@@ -210,6 +214,7 @@ Klávesa `S` otevře nabídku hlavních nastavení. Šipkami vybereš řádek, `
 | Šířka textu | nejvýš 100 znaků | celé okno | `zw` |
 | Režim čtení | vypnutý | zapnutý | `zr` |
 | Video v terminálu | automaticky | jen ze znaků | |
+| Stahovat do | složka systému pro stažené soubory | libovolná složka | |
 | Jazyk / Language | podle systému | Čeština, English | |
 
 Změna v nabídce platí hned a zůstane i po dalším spuštění. Klávesy `zi`, `zw` a `zr` přepínají jen do ukončení programu.
@@ -229,6 +234,14 @@ V terminálu s protokolem kitty (Kitty, Ghostty, iTerm2) se video i zvuk přehra
 Stránka videa z YouTube ukáže jen název, autora, náhled a začátek popisu. Video se nestahuje celé předem, `mpv` ho přehrává rovnou z webu v rozlišení nejvýš 720p. Než ho `yt-dlp` najde, trvá to pár vteřin.
 
 PDF z webu Pavouk nejdřív stáhne, nejvýš 200 MB, a použije při tom svoje cookies. Otevřou se tak i dokumenty za přihlášením. Po zavření se stažený soubor smaže.
+
+### Stahování souborů
+
+Klávesy `gd` stáhnou cíl odkazu, který vybereš klávesou `Tab`. Stejně jde stáhnout zvuk, video nebo PDF vložené ve stránce. Otevřený obrázek a upozornění na soubor, který Pavouk neumí zobrazit, se také dají vybrat klávesou `Tab`. Videa z YouTube stahovat neumí.
+
+Stahuje se na pozadí. Dole vpravo je vidět počet stahovaných souborů a kolik je z nich hotovo, po dokončení se dole ukáže cesta k souboru. Klávesy `gc` zruší naposledy přidané stahování, opakovaným stiskem postupně i ta starší. Jméno určuje server, jinak adresa. Existující soubor se nikdy nepřepíše, nový dostane číslo, třeba `soubor (1).zip`. Dokud stahování neskončí, zapisuje se do souboru s koncovkou `.part`. Po zrušení, chybě i ukončení Pavouka se nedokončený soubor smaže.
+
+Složku změníš v nastavení na řádku **Stahovat do**. Zadává se celou cestou nebo cestou od `~/` a prázdná znamená výchozí. Přepínač `--download-dir` má přednost, ale platí jen do ukončení.
 
 ### Uložená data
 
@@ -268,6 +281,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/app/tabs.rs` | panely a jejich historie |
 | `src/app/navigate.rs` | načítání stránek, odkazy a formuláře |
 | `src/app/outline.rs` | osnova stránky |
+| `src/app/download.rs` | stahování vybraného odkazu a složka pro ně |
 | `src/app/media.rs` | přehrávání, PDF a výchozí aplikace |
 | `src/app/input.rs` | klávesy a myš |
 | `src/app/draw.rs` | kreslení na obrazovku |
@@ -279,6 +293,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/keys.rs` | tabulka klávesových zkratek, ze které vzniká i nápověda |
 | `src/bookmarks.rs` | záložky |
 | `src/net.rs` | stahování, kódování češtiny, adresní řádek |
+| `src/download.rs` | ukládání stahovaných souborů na disk |
 | `src/page.rs` | DOM, formuláře a jejich odeslání |
 | `src/pages.rs` | vnitřní stránky: domovská, nápověda, README, licence, chyby |
 | `src/youtube.rs` | rozpoznání videí z YouTube a jejich stránka |

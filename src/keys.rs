@@ -39,6 +39,8 @@ pub enum Action {
     JavaScript,
     CopyAddress,
     OpenExternal,
+    Download,
+    CancelDownload,
     Cancel,
     // Panely.
     NewTab,
@@ -109,6 +111,8 @@ pub const BINDINGS: &[(&str, Action)] = &[
     ("J", Action::JavaScript),
     ("yy", Action::CopyAddress),
     ("gx", Action::OpenExternal),
+    ("gd", Action::Download),
+    ("gc", Action::CancelDownload),
     ("Esc", Action::Cancel),
     ("O", Action::NewTab),
     ("t", Action::NewTab),

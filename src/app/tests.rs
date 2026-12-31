@@ -13,6 +13,7 @@ use url::Url;
 use super::App;
 use super::tabs::Nav;
 use super::view::View;
+use crate::download::tests::serve;
 use crate::net::{Request, Response};
 use crate::page::Page;
 use crate::storage::Paths;
@@ -34,7 +35,7 @@ impl Drop for Tester {
 
 fn start(dir: &Path) -> App {
     let file = |name: &str| Some(dir.join(name));
-    let paths = Paths { bookmarks: file("bookmarks.tsv"), cookies: file("cookies.json"), settings: file("settings.json") };
+    let paths = Paths { bookmarks: file("bookmarks.tsv"), cookies: file("cookies.json"), settings: file("settings.json"), downloads: file("stazene") };
     App::new(Rect::new(1, 1, WIDTH - 2, HEIGHT - 2), Picker::halfblocks(), paths)
 }
 
@@ -463,9 +464,10 @@ fn switches_language() {
 
     // Vejde se i text, který je v angličtině delší.
     t.press("S");
-    for _ in 0..5 {
+    for _ in 0..6 {
         let screen = t.screen();
-        assert!(!screen.lines().skip(8).take(9).any(|l| l.contains('…')), "{screen}");
+        // Cesta ke složce se vejít nemusí.
+        assert!(!screen.lines().skip(7).take(11).any(|l| l.contains('…') && !l.contains("Download to")), "{screen}");
         t.press("j");
     }
     t.key(KeyCode::Left, KeyModifiers::NONE);
@@ -667,4 +669,156 @@ fn long_outline_fits_any_window() {
             assert!(height == 3 || selected.contains(expected), "{width}x{height}: {selected}");
         }
     }
+}
+
+impl Tester {
+    /// Počká, až skončí všechna stahování.
+    fn finish_downloads(&mut self) {
+        for _ in 0..2000 {
+            self.app.collect_downloads();
+            if self.app.downloads.is_empty() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("stahování neskončilo");
+    }
+
+    fn downloaded(&self, folder: &str) -> Vec<String> {
+        let files = std::fs::read_dir(self.dir.join(folder)).into_iter().flatten();
+        let mut names: Vec<_> = files.map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    }
+}
+
+#[test]
+fn downloads_selected_link() {
+    let (url, _) = serve("200 OK\r\nContent-Length: 5", b"obsah");
+    let html = format!("<title>A</title><a href='{url}a.zip'>zip</a> <video src='{url}v.mp4'></video> <a href=b.html>b</a>
+        <iframe src='https://www.youtube.com/embed/abcdefghijk'></iframe><form><input name=q></form>");
+    let mut t = Tester::with_page("download", &html);
+    t.press("gd");
+    assert_eq!(t.message(), "Nejdřív vyber odkaz klávesou Tab");
+    t.press("\tgd");
+    assert_eq!(t.message(), "Stahuji a.zip  (gc zruší)");
+    t.finish_downloads();
+    assert!(t.message().starts_with("Staženo: ") && t.message().ends_with("stazene/a.zip"), "{}", t.message());
+    t.press("gd\tgd");
+    t.finish_downloads();
+    assert_eq!(t.downloaded("stazene"), ["a (1).zip", "a.zip", "v.mp4"]);
+    for message in ["Stáhnout jde jen soubor z webu", "Videa z YouTube Pavouk stahovat neumí", "Nejdřív vyber odkaz klávesou Tab"] {
+        t.press("\tgd");
+        assert_eq!(t.message(), message);
+    }
+    assert!(t.app.downloads.is_empty());
+
+    let (url, _) = serve("404 Not Found\r\nContent-Length: 0", b"");
+    let mut t = Tester::with_page("download-404", &format!("<title>A</title><a href='{url}x.zip'>x</a>"));
+    t.press("\tgd");
+    t.finish_downloads();
+    assert_eq!(t.message(), "x.zip se nepodařilo stáhnout: server odpověděl chybou 404");
+    assert!(t.downloaded("stazene").is_empty());
+}
+
+#[test]
+fn image_and_notice_can_be_downloaded() {
+    let address = Url::parse("http://127.0.0.1:1/a%26b.png").unwrap();
+    for html in [crate::pages::image_page(&address), crate::pages::binary_notice(&address, "application/zip")] {
+        let mut t = Tester::with_page("download-notice", &html);
+        t.press("\tgd");
+        assert_eq!(t.message(), "Stahuji a&b.png  (gc zruší)");
+    }
+}
+
+#[test]
+fn running_download_can_be_cancelled() {
+    let (url, _hold) = serve("200 OK\r\nContent-Length: 20", b"obsah");
+    let start = |name| {
+        let mut t = Tester::with_page(name, &format!("<title>A</title><a href='{url}a.zip'>a</a> <a href='{url}b.zip'>b</a>"));
+        t.press("\tgd");
+        while t.app.download_progress().as_deref() != Some("↓ 1  25 %") {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(t.downloaded("stazene"), ["a.zip", "a.zip.part"]);
+        t
+    };
+    let mut t = start("download-cancel");
+    let screen = t.screen();
+    assert!(screen.contains("┘↓ 1  25 %└┘vše└"), "{screen}");
+    // Esc se stahování netýká, `gc` ruší od naposledy přidaného.
+    t.press("\x1b\x1b\x1b");
+    assert_eq!((t.message(), t.app.downloads.len()), ("", 1));
+    t.press("\t\tgd");
+    while t.downloaded("stazene").len() < 4 {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    t.press("g");
+    assert!(t.screen().contains("g:  c zrušit stahování  g nahoru"), "{}", t.screen());
+    t.press("c");
+    assert_eq!((t.message(), t.app.downloads.len()), ("Stahování b.zip zrušeno", 1));
+    assert_eq!(t.downloaded("stazene"), ["a.zip", "a.zip.part"]);
+    t.press("gc");
+    assert_eq!((t.message(), t.app.downloads.len()), ("Stahování a.zip zrušeno", 0));
+    assert!(t.downloaded("stazene").is_empty());
+    t.press("g");
+    assert!(!t.screen().contains("zrušit stahování"));
+    t.press("c");
+    assert_eq!(t.message(), "Nic se nestahuje");
+
+    let mut t = start("download-quit");
+    t.press("q");
+    let screen = t.screen();
+    assert!(screen.contains("Stahování ještě neskončilo (1).") && !screen.contains("více panelů") && !t.app.quit, "{screen}");
+    t.press("\nOabout:help\nq");
+    let screen = t.screen();
+    assert!(screen.contains("Je otevřeno více panelů (2).") && screen.contains("Stahování ještě") && screen.contains(" Ano "), "{screen}");
+    t.press("a");
+    assert!(t.app.quit);
+    // S programem zmizí i nedokončený soubor.
+    t.app.downloads.clear();
+    assert!(t.downloaded("stazene").is_empty());
+    let mut t = start("download-ctrl");
+    t.ctrl('c');
+    assert!(t.app.quit);
+}
+
+#[test]
+fn changes_download_folder() {
+    let (url, _) = serve("200 OK\r\nContent-Length: 5", b"obsah");
+    let mut t = Tester::with_page("download-folder", &format!("<title>A</title><a href='{url}a.zip'>zip</a>"));
+    let default = t.dir.join("stazene");
+    t.press("Sjjjj");
+    let screen = t.screen();
+    assert!(screen.contains("Stahovat do") && screen.contains("/stazene ") && screen.contains("Enter změní složku"), "{screen}");
+    // Šipky tu nemají co přepínat. Esc psaní zruší a zůstane v nabídce.
+    t.key(KeyCode::Right, KeyModifiers::NONE);
+    t.press("\nx\x1b");
+    assert_eq!(t.app.settings_index(), Some(4));
+    assert_eq!(t.app.download_dir.as_ref(), Some(&default));
+
+    let write = |t: &mut Tester, text: &str| {
+        t.press("\n");
+        t.ctrl('u');
+        t.press(text);
+        let screen = t.screen();
+        assert!(screen.contains("Nastavení") && screen.contains("Složka pro stažené soubory: "), "{screen}");
+        t.press("\n");
+    };
+    let (new, file) = (t.dir.join("jiná složka"), t.dir.join("a.html"));
+    write(&mut t, "jen/kousek");
+    assert_eq!(t.message(), "Zadej celou cestu, nebo cestu od ~/");
+    write(&mut t, file.to_str().unwrap());
+    assert!(t.message().ends_with("a.html není složka"));
+    assert_eq!(t.app.download_dir.as_ref(), Some(&default));
+    write(&mut t, &format!("{}/", new.display()));
+    assert_eq!(t.message(), "Složka zatím neexistuje, vytvoří se při prvním stažení");
+    assert_eq!(start(&t.dir).download_dir.as_ref(), Some(&new));
+    t.press("\x1b\tgd");
+    t.finish_downloads();
+    assert_eq!((t.downloaded("jiná složka"), t.downloaded("stazene")), (vec!["a.zip".to_string()], vec![]));
+    t.press("Sjjjj");
+    write(&mut t, "");
+    assert_eq!((t.message(), t.app.download_dir.as_ref()), ("", Some(&default)));
+    assert_eq!(start(&t.dir).download_dir, Some(default));
 }

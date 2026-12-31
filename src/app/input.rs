@@ -24,6 +24,8 @@ pub(super) enum PromptKind {
     Field(usize),
     /// Hledání v osnově. Pamatuje si nadpis, který byl vybraný před ním.
     Heading(usize),
+    /// Složka pro stažené soubory, píše se v nabídce nastavení.
+    DownloadDir,
 }
 
 pub(super) struct Prompt {
@@ -243,6 +245,8 @@ impl App {
             Action::JavaScript => self.load_with_js(),
             Action::CopyAddress => self.copy_address(),
             Action::OpenExternal => self.open_external(),
+            Action::Download => self.download(),
+            Action::CancelDownload => self.cancel_download(),
             Action::Cancel => {
                 view.focus = None;
                 if self.tabs.current_mut().loading.take().is_some() {
@@ -281,9 +285,9 @@ impl App {
         }
     }
 
-    /// Skončí, ale více otevřených panelů nezavře bez dotazu.
+    /// Skončí, ale více otevřených panelů ani stahování nezavře bez dotazu.
     fn ask_to_quit(&mut self) {
-        if self.tabs.len() > 1 {
+        if self.tabs.len() > 1 || !self.downloads.is_empty() {
             self.mode = Mode::Quit { yes: false };
         } else {
             self.quit = true;
@@ -304,6 +308,15 @@ impl App {
         }
     }
 
+    /// Vybraný řádek nastavení, pokud je nabídka otevřená.
+    pub(super) fn settings_index(&self) -> Option<usize> {
+        match &self.mode {
+            Mode::Settings { index } => Some(*index),
+            Mode::Prompt(p) if p.kind == PromptKind::DownloadDir => Some(Setting::DownloadDir.position()),
+            _ => None,
+        }
+    }
+
     fn key_settings(&mut self, key: KeyEvent, index: usize) {
         self.message = None;
         let last = Setting::ALL.len() - 1;
@@ -312,6 +325,8 @@ impl App {
             KeyCode::Up | KeyCode::Char('k') => index.saturating_sub(1),
             KeyCode::Home => 0,
             KeyCode::End => last,
+            KeyCode::Enter | KeyCode::Char(' ') if Setting::ALL[index] == Setting::DownloadDir => return self.ask_download_dir(),
+            KeyCode::Left | KeyCode::Right if Setting::ALL[index] == Setting::DownloadDir => index,
             KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right => {
                 let setting = Setting::ALL[index];
                 self.step(setting, key.code != KeyCode::Left);
@@ -384,8 +399,12 @@ impl App {
         }
     }
 
-    /// Zahodí rozepsaný text. Z hledání v osnově se vrátí k celé osnově.
+    /// Zahodí rozepsaný text. Z hledání v osnově se vrátí k celé osnově a ze složky k nastavení.
     fn close_prompt(&mut self) {
+        if let Some(index) = self.settings_index() {
+            self.mode = Mode::Settings { index };
+            return;
+        }
         self.mode = match self.outline() {
             Some(outline) => Mode::Outline { index: outline.heading().unwrap_or(outline.index) },
             None => Mode::Normal,
@@ -419,6 +438,7 @@ impl App {
                 self.search = text;
                 self.find(true, true);
             }
+            PromptKind::DownloadDir => self.set_download_dir(&text),
             PromptKind::Heading(index) => self.go_to_heading(index, &text),
             PromptKind::Field(i) => {
                 self.tabs.view_mut().page.fields[i].value = text;

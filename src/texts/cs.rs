@@ -9,14 +9,15 @@ pub static TEXTS: Texts = Texts {
 pavouk – textový prohlížeč webu
 
 Použití:
-  pavouk [--reader] [ADRESA | SOUBOR | HLEDANÝ VÝRAZ]
+  pavouk [--reader] [--download-dir SLOŽKA] [ADRESA | SOUBOR | HLEDANÝ VÝRAZ]
   pavouk --dump [--reader] [--width N] ADRESA    vypíše stránku jako text a skončí
 
-  --reader    režim čtení: z článku zobrazí jen text bez okolí stránky
-  --style     ukázková stránka se všemi styly a prvky
-  --readme    popis programu: instalace, ovládání a omezení
-  --license   licence Pavouka i všech použitých knihoven
-  --version   číslo verze
+  --reader                režim čtení: z článku zobrazí jen text bez okolí stránky
+  --download-dir SLOŽKA   kam ukládat soubory stažené klávesami gd, platí do ukončení
+  --style                 ukázková stránka se všemi styly a prvky
+  --readme                popis programu: instalace, ovládání a omezení
+  --license               licence Pavouka i všech použitých knihoven
+  --version               číslo verze
 
 Spolu s --dump se i tyto stránky vypíšou jako text.
 
@@ -24,6 +25,7 @@ V prohlížeči zobrazí nápovědu klávesa „?“.",
         one_page_only: "--style, --readme a --license nejdou spojit",
         page_without_address: "--style, --readme a --license se zadávají bez adresy",
         width_needs_number: "--width potřebuje číslo",
+        download_dir_missing: "--download-dir potřebuje složku",
         unknown_option: |option| format!("Neznámý přepínač {option}"),
         missing_address: "Chybí adresa",
         no_article: "Na stránce není článek, vypisuji ji celou",
@@ -48,13 +50,14 @@ V prohlížeči zobrazí nápovědu klávesa „?“.",
         percent: |number| format!("{number} %"),
         link_number: |typed| format!("Číslo odkazu: {typed}"),
         link_number_new_tab: |typed| format!("Číslo odkazu do nového panelu: {typed}"),
-        after_g: "g začátek   o osnova   t T panely   h domů   x výchozí aplikace",
+        after_g: "g nahoru  o osnova  t T panely  h domů  d stáhnout  x výchozí",
+        after_g_downloading: "c zrušit stahování  ",
         after_z: "i obrázky   w šířka   r čtení",
         after_y: "y zkopírovat adresu stránky",
         loading: |url| format!("Načítám {url}  (Esc zruší)"),
         loading_firefox: |url| format!("Načítám přes Firefox {url}  (Esc zruší)"),
-        on_document: "Enter otevře, gx použije výchozí aplikaci",
-        on_media: "Enter přehraje, gx použije výchozí aplikaci",
+        on_document: "Enter otevře, gd stáhne, gx použije výchozí aplikaci",
+        on_media: "Enter přehraje, gd stáhne, gx použije výchozí aplikaci",
         on_field: "Enter upraví nebo stiskne, s odešle formulář",
         on_page: ": adresa   f odkazy   / hledat   h zpět   ? nápověda   q konec",
     },
@@ -103,6 +106,22 @@ V prohlížeči zobrazí nápovědu klávesa „?“.",
         reader_off: "Režim čtení vypnutý",
         images: |choice| format!("Obrázky {choice}"),
     },
+    downloads: Downloads {
+        started: |file| format!("Stahuji {file}  (gc zruší)"),
+        finished: |path| format!("Staženo: {path}"),
+        failed: |file, e| format!("{file} se nepodařilo stáhnout: {e}"),
+        bad_status: |status| format!("server odpověděl chybou {status}"),
+        not_saved: |e| format!("soubor nejde uložit: {e}"),
+        interrupted: "stahování bylo přerušeno",
+        cancelled: |file| format!("Stahování {file} zrušeno"),
+        nothing_to_cancel: "Nic se nestahuje",
+        only_web: "Stáhnout jde jen soubor z webu",
+        no_youtube: "Videa z YouTube Pavouk stahovat neumí",
+        folder_prompt: "Složka pro stažené soubory: ",
+        not_absolute: "Zadej celou cestu, nebo cestu od ~/",
+        not_folder: |path| format!("{path} není složka"),
+        new_folder: "Složka zatím neexistuje, vytvoří se při prvním stažení",
+    },
     settings: Settings {
         title: "Nastavení",
         keys: "↑ ↓ výběr   Enter přepne   Esc zavře",
@@ -111,6 +130,7 @@ V prohlížeči zobrazí nápovědu klávesa „?“.",
         wide: Choices { label: "Šířka textu", values: ["nejvýš 100 znaků", "celé okno"] },
         reader: Choices { label: "Režim čtení", values: ["vypnutý", "zapnutý"] },
         text_video: Choices { label: "Video v terminálu", values: ["automaticky", "jen ze znaků"] },
+        download_dir: "Stahovat do",
         language: Choices { label: "Jazyk / Language", values: ["podle systému", "Čeština", "English"] },
         images_only_text: "Tento terminál je umí jen ze znaků.",
         images_best: "Když se nezobrazují správně, přepni je na znaky.",
@@ -118,6 +138,7 @@ V prohlížeči zobrazí nápovědu klávesa „?“.",
         images_nothing: "Na stránce zůstanou jen jejich popisky.",
         wide_hint: "Kratší řádky se lépe čtou, delší využijí široký terminál.",
         reader_hint: "Z článku nechá jen text bez okolí stránky.",
+        download_dir_hint: "Enter změní složku, prázdná znamená výchozí.",
         language_hint: "Přednost mu dají i weby, které nabízejí víc jazyků.",
         video_only_text: |output| format!("mpv {output}. Tento terminál nic lepšího neumí."),
         video_text: |output| format!("mpv {output}. Hrubší obraz, ale funguje všude."),
@@ -133,6 +154,7 @@ V prohlížeči zobrazí nápovědu klávesa „?“.",
     quit: Quit {
         title: "Ukončit",
         tabs: |count| format!("Je otevřeno více panelů ({count})."),
+        downloads: |count| format!("Stahování ještě neskončilo ({count})."),
         question: "Má se Pavouk ukončit?",
         yes: "Ano",
         no: "Ne",
@@ -178,10 +200,12 @@ V prohlížeči zobrazí nápovědu klávesa „?“.",
             (&[Action::Settings], "", "nastavení, která na rozdíl od kláves platí i po dalším spuštění"),
             (&[Action::CopyAddress], "", "zkopírovat adresu stránky do schránky"),
             (&[Action::OpenExternal], "", "otevřít odkaz, zvuk, video, PDF nebo celou stránku ve výchozí aplikaci"),
+            (&[Action::Download], "", "stáhnout vybraný odkaz, zvuk, video nebo PDF do složky z nastavení"),
+            (&[Action::CancelDownload], "", "zrušit naposledy přidané stahování"),
             (&[Action::ClearCookies], "", "smazat všechny uložené cookies (druhý stisk potvrzuje)"),
             (&[Action::Wide], "", "přepnout šířku textu"),
             (&[Action::Cancel], "", "zrušit načítání nebo výběr"),
-            (&[Action::Quit], ":q", "konec, při více otevřených panelech až po potvrzení"),
+            (&[Action::Quit], ":q", "konec, při více panelech nebo stahování až po potvrzení"),
             (&[], "Ctrl+C", "konec bez dotazu"),
         ],
         more_pages: "Další stránky: <a href='about:readme'>README</a>, <a href='about:style'>ukázka stylů a prvků</a>,
@@ -205,8 +229,10 @@ V prohlížeči zobrazí nápovědu klávesa „?“.",
         image: "Obrázek",
         not_text: "Netextový obsah",
         unknown_type: |mime| format!("Typ <b>{mime}</b> neumím v terminálu zobrazit."),
-        open_elsewhere: |url| format!("Klávesami <b>gx</b> ho otevřeš ve výchozí aplikaci: {url}"),
+        open_elsewhere: "Klávesami <b>gx</b> ho otevřeš ve výchozí aplikaci.",
+        download: "Klávesami <b>Tab</b> a <b>gd</b> ho stáhneš.",
         youtube_video: "Video na YouTube",
+        youtube_author: "Autor",
     },
     license: License {
         title: "Licence",

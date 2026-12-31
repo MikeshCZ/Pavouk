@@ -43,6 +43,7 @@ Click an image to enlarge it.
 - page outline for jumping to a heading
 - forms and persistent cookies
 - PNG, JPEG, GIF and WebP images through the sixel, kitty or iTerm2 protocol, made of characters elsewhere
+- downloading files in the background
 - audio, video and PDF documents right in the terminal through optional programs, otherwise in the default app
 - YouTube videos through `mpv` and `yt-dlp`, both on their own page and embedded elsewhere
 - reader mode, which shows only the text of an article without the rest of the page
@@ -132,6 +133,7 @@ pavouk en.wikipedia.org                  # address, file or search terms
 pavouk page.html                         # a file in the current folder takes precedence over the web
 pavouk --reader en.wikipedia.org         # start in reader mode
 pavouk --dump --width 80 michalsara.cz   # print as text, can be combined with --reader
+pavouk --download-dir ~/Data             # where to save downloaded files until you quit
 pavouk --style                           # sample of all styles and elements it can show
 pavouk --readme                          # this description right in Pavouk
 pavouk --license                         # licenses of Pavouk and all the libraries it uses
@@ -172,6 +174,8 @@ The same overview is shown in the program with `?` or `F1`. The shortcuts are ba
 | `J` | load the page in Firefox, including JavaScript |
 | `yy` | copy the page address to the clipboard |
 | `gx` | open a link, audio, video, PDF or the whole page in the default app |
+| `gd` | download the selected link, audio, video or PDF |
+| `gc` | cancel the most recently added download |
 | `Esc` | cancel loading or selection |
 
 **Tabs**
@@ -195,7 +199,7 @@ The same overview is shown in the program with `?` or `F1`. The shortcuts are ba
 | `zw` | change the text width |
 | `S` | settings |
 | `C` `C` | delete all stored cookies (the second press confirms) |
-| `q`, `:q` | quit, asks first when several tabs are open |
+| `q`, `:q` | quit, asks first when several tabs are open or a download is running |
 | `Ctrl+C` | quit without asking |
 
 Copying with `yy` uses `pbcopy` on macOS and `wl-copy`, `xclip` or `xsel` on Linux. Over SSH, or when these programs are missing, it asks the terminal to copy (OSC 52). The terminal has to support and allow it, and tmux also needs `set -g set-clipboard on`.
@@ -212,6 +216,7 @@ The `S` key opens a menu with the main settings. Pick a row with the arrows, cha
 | Text width | up to 100 characters | whole window | `zw` |
 | Reader mode | off | on | `zr` |
 | Video in terminal | automatic | made of characters | |
+| Download to | the system folder for downloads | any folder | |
 | Language | same as system | Čeština, English | |
 
 A change in the menu applies at once and is kept for the next start. The `zi`, `zw` and `zr` keys only last until you quit.
@@ -231,6 +236,14 @@ In a terminal with the kitty protocol (Kitty, Ghostty, iTerm2), video and audio 
 The page of a YouTube video shows only its title, author, thumbnail and the beginning of the description. The video is not downloaded in advance, `mpv` plays it straight from the web in at most 720p. It takes `yt-dlp` a few seconds to find it.
 
 Pavouk first downloads PDFs from the web, up to 200 MB, and uses its cookies for that. This way, documents behind a login open too. The downloaded file is deleted when you close it.
+
+### Downloading files
+
+`gd` downloads the target of the link you select with `Tab`. Audio, video and PDF embedded in a page can be downloaded the same way. An open image and the notice about a file that Pavouk cannot show can be selected with `Tab` too. It cannot download YouTube videos.
+
+Files download in the background. The bottom right corner shows how many files are being downloaded and how much of them is done, and the path to the file appears at the bottom when it is finished. `gc` cancels the most recently added download, press it again for the older ones. The server chooses the name, otherwise it comes from the address. An existing file is never overwritten, the new one gets a number, such as `file (1).zip`. Until the download finishes, the data goes to a file ending in `.part`. The unfinished file is deleted when the download is cancelled or fails, and when you quit Pavouk.
+
+To change the folder, use the **Download to** row in the settings. Enter a full path or a path starting with `~/`; empty means the default. The `--download-dir` option takes precedence, but only lasts until you quit.
 
 ### Stored data
 

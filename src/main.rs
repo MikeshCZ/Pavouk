@@ -2,6 +2,7 @@ mod app;
 mod bookmarks;
 mod clipboard;
 mod cookies;
+mod download;
 mod images;
 mod js;
 mod keys;
@@ -20,6 +21,7 @@ mod youtube;
 
 use std::ffi::OsStr;
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
@@ -33,6 +35,7 @@ fn main() -> ExitCode {
     let mut dump = false;
     let mut reader = false;
     let mut internal = None;
+    let mut download_dir: Option<PathBuf> = None;
     let mut width = 80;
     let mut words = Vec::new();
     // Jméno souboru na Linuxu nemusí být platné UTF-8.
@@ -52,6 +55,12 @@ fn main() -> ExitCode {
                 Some(w) => width = w,
                 None => return fail(t().cli.width_needs_number),
             },
+            "--download-dir" => match args.next().filter(|dir| !dir.is_empty()).map(std::path::absolute) {
+                Some(Ok(dir)) if !dir.exists() || dir.is_dir() => download_dir = Some(dir),
+                Some(Ok(dir)) => return fail(&(t().downloads.not_folder)(&dir.display())),
+                Some(Err(e)) => return fail(&e.to_string()),
+                None => return fail(t().cli.download_dir_missing),
+            },
             a if a.starts_with("--") => return fail(&format!("{}\n\n{}", (t().cli.unknown_option)(&a), t().cli.usage)),
             _ => words.push(arg.clone()),
         }
@@ -70,7 +79,7 @@ fn main() -> ExitCode {
             Err(e) => fail(&e),
         };
     }
-    match app::run(url, reader) {
+    match app::run(url, reader, download_dir) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(&e.to_string()),
     }

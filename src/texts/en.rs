@@ -9,14 +9,15 @@ pub static TEXTS: Texts = Texts {
 pavouk – a text web browser
 
 Usage:
-  pavouk [--reader] [ADDRESS | FILE | SEARCH TERMS]
+  pavouk [--reader] [--download-dir FOLDER] [ADDRESS | FILE | SEARCH TERMS]
   pavouk --dump [--reader] [--width N] ADDRESS    print the page as text and exit
 
-  --reader    reader mode: show only the text of an article, without the rest of the page
-  --style     sample page with all styles and elements
-  --readme    about the program: installation, controls and limitations
-  --license   licenses of Pavouk and all the libraries it uses
-  --version   version number
+  --reader                reader mode: show only the text of an article, without the rest of the page
+  --download-dir FOLDER   where to save files downloaded with gd, lasts until you quit
+  --style                 sample page with all styles and elements
+  --readme                about the program: installation, controls and limitations
+  --license               licenses of Pavouk and all the libraries it uses
+  --version               version number
 
 With --dump, these pages are printed as text too.
 
@@ -24,6 +25,7 @@ Press “?” in the browser for help.",
         one_page_only: "--style, --readme and --license cannot be combined",
         page_without_address: "--style, --readme and --license do not take an address",
         width_needs_number: "--width needs a number",
+        download_dir_missing: "--download-dir needs a folder",
         unknown_option: |option| format!("Unknown option {option}"),
         missing_address: "Missing address",
         no_article: "There is no article on the page, printing all of it",
@@ -48,13 +50,14 @@ Press “?” in the browser for help.",
         percent: |number| format!("{number}%"),
         link_number: |typed| format!("Link number: {typed}"),
         link_number_new_tab: |typed| format!("Link number for a new tab: {typed}"),
-        after_g: "g top   o outline   t T tabs   h home   x default app",
+        after_g: "g top  o outline  t T tabs  h home  d download  x default app",
+        after_g_downloading: "c cancel download  ",
         after_z: "i images   w width   r reader",
         after_y: "y copy page address",
         loading: |url| format!("Loading {url}  (Esc cancels)"),
         loading_firefox: |url| format!("Loading in Firefox {url}  (Esc cancels)"),
-        on_document: "Enter opens it, gx uses the default app",
-        on_media: "Enter plays it, gx uses the default app",
+        on_document: "Enter opens it, gd downloads it, gx uses the default app",
+        on_media: "Enter plays it, gd downloads it, gx uses the default app",
         on_field: "Enter edits or presses, s submits the form",
         on_page: ": address   f links   / search   h back   ? help   q quit",
     },
@@ -103,6 +106,22 @@ Press “?” in the browser for help.",
         reader_off: "Reader mode off",
         images: |choice| format!("Images: {choice}"),
     },
+    downloads: Downloads {
+        started: |file| format!("Downloading {file}  (gc cancels)"),
+        finished: |path| format!("Downloaded: {path}"),
+        failed: |file, e| format!("Could not download {file}: {e}"),
+        bad_status: |status| format!("the server responded with error {status}"),
+        not_saved: |e| format!("cannot save the file: {e}"),
+        interrupted: "the download was interrupted",
+        cancelled: |file| format!("Download of {file} cancelled"),
+        nothing_to_cancel: "Nothing is being downloaded",
+        only_web: "Only files from the web can be downloaded",
+        no_youtube: "Pavouk cannot download YouTube videos",
+        folder_prompt: "Folder for downloads: ",
+        not_absolute: "Enter a full path or a path starting with ~/",
+        not_folder: |path| format!("{path} is not a folder"),
+        new_folder: "The folder does not exist yet, the first download will create it",
+    },
     settings: Settings {
         title: "Settings",
         keys: "↑ ↓ select   Enter changes   Esc closes",
@@ -111,6 +130,7 @@ Press “?” in the browser for help.",
         wide: Choices { label: "Text width", values: ["up to 100 characters", "whole window"] },
         reader: Choices { label: "Reader mode", values: ["off", "on"] },
         text_video: Choices { label: "Video in terminal", values: ["automatic", "made of characters"] },
+        download_dir: "Download to",
         language: Choices { label: "Language", values: ["same as system", "Čeština", "English"] },
         images_only_text: "This terminal can only make them of characters.",
         images_best: "If they look wrong, switch to characters.",
@@ -118,6 +138,7 @@ Press “?” in the browser for help.",
         images_nothing: "Only their descriptions stay on the page.",
         wide_hint: "Short lines read better, long ones use a wide terminal.",
         reader_hint: "Shows only the text of an article, not the whole page.",
+        download_dir_hint: "Enter changes the folder, empty means the default.",
         language_hint: "Websites in several languages will prefer it too.",
         video_only_text: |output| format!("mpv {output}. This terminal can do no better."),
         video_text: |output| format!("mpv {output}. Coarser, but works everywhere."),
@@ -133,6 +154,7 @@ Press “?” in the browser for help.",
     quit: Quit {
         title: "Quit",
         tabs: |count| format!("Several tabs are open ({count})."),
+        downloads: |count| format!("Downloads are still running ({count})."),
         question: "Do you want to quit Pavouk?",
         yes: "Yes",
         no: "No",
@@ -178,10 +200,12 @@ Press “?” in the browser for help.",
             (&[Action::Settings], "", "settings; unlike the shortcuts, they are kept for the next start"),
             (&[Action::CopyAddress], "", "copy the page address to the clipboard"),
             (&[Action::OpenExternal], "", "open a link, audio, video, PDF or the whole page in the default app"),
+            (&[Action::Download], "", "download the selected link, audio, video or PDF to the folder from the settings"),
+            (&[Action::CancelDownload], "", "cancel the most recently added download"),
             (&[Action::ClearCookies], "", "delete all stored cookies (press twice to confirm)"),
             (&[Action::Wide], "", "change the text width"),
             (&[Action::Cancel], "", "cancel loading or selection"),
-            (&[Action::Quit], ":q", "quit, asks first when several tabs are open"),
+            (&[Action::Quit], ":q", "quit, asks first when several tabs are open or a download is running"),
             (&[], "Ctrl+C", "quit without asking"),
         ],
         more_pages: "More pages: <a href='about:readme'>README</a>, <a href='about:style'>sample of styles and elements</a>,
@@ -205,8 +229,10 @@ Press “?” in the browser for help.",
         image: "Image",
         not_text: "Not a text page",
         unknown_type: |mime| format!("Cannot show <b>{mime}</b> in the terminal."),
-        open_elsewhere: |url| format!("Press <b>gx</b> to open it in the default app: {url}"),
+        open_elsewhere: "Press <b>gx</b> to open it in the default app.",
+        download: "Press <b>Tab</b> and <b>gd</b> to download it.",
         youtube_video: "YouTube video",
+        youtube_author: "Author",
     },
     license: License {
         title: "License",

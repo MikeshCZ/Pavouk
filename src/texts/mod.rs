@@ -80,6 +80,7 @@ pub struct Texts {
     pub cli: Cli,
     pub screen: Screen,
     pub messages: Messages,
+    pub downloads: Downloads,
     pub settings: Settings,
     pub outline: Outline,
     pub quit: Quit,
@@ -99,6 +100,7 @@ pub struct Cli {
     pub one_page_only: Text,
     pub page_without_address: Text,
     pub width_needs_number: Text,
+    pub download_dir_missing: Text,
     pub unknown_option: Fill,
     pub missing_address: Text,
     pub no_article: Text,
@@ -133,6 +135,8 @@ pub struct Screen {
     pub link_number_new_tab: Fill,
     /// Co jde stisknout po `g`, `z` a `y`.
     pub after_g: Text,
+    /// Navíc před `after_g`, když se něco stahuje.
+    pub after_g_downloading: Text,
     pub after_z: Text,
     pub after_y: Text,
     pub loading: Fill,
@@ -192,6 +196,28 @@ pub struct Messages {
     pub images: Fill,
 }
 
+/// Stahování souborů.
+pub struct Downloads {
+    /// Jméno souboru.
+    pub started: Fill,
+    /// Cesta k souboru.
+    pub finished: Fill,
+    /// Jméno souboru a důvod, například z následujících tří.
+    pub failed: Fill2,
+    pub bad_status: Fill,
+    pub not_saved: Fill,
+    pub interrupted: Text,
+    /// Jméno souboru.
+    pub cancelled: Fill,
+    pub nothing_to_cancel: Text,
+    pub only_web: Text,
+    pub no_youtube: Text,
+    pub folder_prompt: Text,
+    pub not_absolute: Text,
+    pub not_folder: Fill,
+    pub new_folder: Text,
+}
+
 /// Nabídka nastavení.
 pub struct Settings {
     pub title: Text,
@@ -201,6 +227,7 @@ pub struct Settings {
     pub wide: Choices<2>,
     pub reader: Choices<2>,
     pub text_video: Choices<2>,
+    pub download_dir: Text,
     /// Jméno i jazyky musí poznat i ten, kdo nerozumí tomu současnému.
     pub language: Choices<3>,
     pub images_only_text: Text,
@@ -209,6 +236,7 @@ pub struct Settings {
     pub images_nothing: Text,
     pub wide_hint: Text,
     pub reader_hint: Text,
+    pub download_dir_hint: Text,
     pub language_hint: Text,
     /// Doplní se přepínač pro `mpv`.
     pub video_only_text: Fill,
@@ -233,11 +261,13 @@ pub struct Outline {
     pub nothing: Text,
 }
 
-/// Dotaz před ukončením s více panely. Odpovědi musí začínat různými písmeny, dají se jimi vybrat.
+/// Dotaz před ukončením s více panely nebo rozběhnutým stahováním. Odpovědi musí začínat různými písmeny, dají se jimi vybrat.
 pub struct Quit {
     pub title: Text,
     /// Doplní se počet panelů.
     pub tabs: Fill,
+    /// Doplní se počet souborů.
+    pub downloads: Fill,
     pub question: Text,
     pub yes: Text,
     pub no: Text,
@@ -276,8 +306,11 @@ pub struct Pages {
     pub image: Text,
     pub not_text: Text,
     pub unknown_type: Fill,
-    pub open_elsewhere: Fill,
+    pub open_elsewhere: Text,
+    /// Jen u souborů z webu.
+    pub download: Text,
     pub youtube_video: Text,
+    pub youtube_author: Text,
 }
 
 /// Stránka s licencemi. Texty se vkládají do HTML.

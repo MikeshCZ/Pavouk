@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use directories::ProjectDirs;
+use directories::{ProjectDirs, UserDirs};
 
 use crate::platform;
 
@@ -19,6 +19,8 @@ pub struct Paths {
     pub bookmarks: Option<PathBuf>,
     pub cookies: Option<PathBuf>,
     pub settings: Option<PathBuf>,
+    /// Složka pro stažené soubory, dokud si uživatel nevybere jinou.
+    pub downloads: Option<PathBuf>,
 }
 
 impl Paths {
@@ -28,8 +30,38 @@ impl Paths {
             bookmarks: Some(dirs.data_dir().join("bookmarks.tsv")),
             cookies: Some(dirs.data_dir().join("cookies.json")),
             settings: Some(dirs.config_dir().join("settings.json")),
+            downloads: downloads(),
         }
     }
+}
+
+/// Složka, kam systém ukládá stažené soubory. Na Linuxu nemusí být nastavená.
+fn downloads() -> Option<PathBuf> {
+    let user = UserDirs::new()?;
+    Some(user.download_dir().map_or_else(|| user.home_dir().join("Downloads"), Path::to_path_buf))
+}
+
+fn home() -> Option<PathBuf> {
+    UserDirs::new().map(|user| user.home_dir().to_path_buf())
+}
+
+/// Cesta pro uživatele, domovskou složku zkrátí na `~`.
+pub fn display(path: &Path) -> String {
+    match home().and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf)) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => Path::new("~").join(rest).display().to_string(),
+        None => path.display().to_string(),
+    }
+}
+
+/// Složka zadaná celou cestou nebo cestou od `~`. Jiná by závisela na tom, odkud se Pavouk spustil.
+pub fn parse_dir(text: &str) -> Option<PathBuf> {
+    let path = match Path::new(text).strip_prefix("~") {
+        Ok(rest) => home()?.join(rest),
+        Err(_) => PathBuf::from(text),
+    };
+    // Složení z částí odstraní lomítko na konci.
+    path.is_absolute().then(|| path.components().collect())
 }
 
 /// Zámek proti souběžnému zápisu; uvolní se zavřením souboru.
@@ -66,6 +98,16 @@ mod tests {
     use std::process::Command;
 
     use super::*;
+
+    #[test]
+    fn shortens_home() {
+        let home = home().unwrap();
+        for (path, text) in [(home.join("a/b"), "~/a/b"), (home, "~"), ("/a".into(), "/a")] {
+            assert_eq!(display(&path), text);
+            assert_eq!(parse_dir(&format!("{text}/")), Some(path));
+        }
+        assert_eq!((parse_dir("a/b"), parse_dir("~a")), (None, None));
+    }
 
     #[test]
     fn removes_only_stale_profiles() {
