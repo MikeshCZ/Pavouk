@@ -2,6 +2,8 @@
   <img src="assets/logo-8bit-napis.png" alt="Logo Pavouka" width="432">
 </p>
 
+**Česky** | [English](README.en.md)
+
 # Pavouk
 
 Textový prohlížeč webu do terminálu. Je napsaný v Rustu nad knihovnou [Ratatui](https://ratatui.rs) a HTML vykresluje sám, bez CSS a JavaScriptu.
@@ -43,6 +45,7 @@ Kliknutím se obrázek zvětší.
 - režim čtení, který z článku nechá jen text bez okolí stránky
 - načtení stránky i s JavaScriptem přes headless Firefox
 - nabídka nastavení, která si volby pamatuje i po dalším spuštění
+- rozhraní v češtině a angličtině
 - výpis stránky do prostého textu (`--dump`)
 
 ## Podporované systémy
@@ -204,12 +207,15 @@ Klávesa `S` otevře nabídku hlavních nastavení. Šipkami vybereš řádek, `
 | Šířka textu | nejvýš 100 znaků | celé okno | `zw` |
 | Režim čtení | vypnutý | zapnutý | `zr` |
 | Video v terminálu | automaticky | jen ze znaků | |
+| Jazyk / Language | podle systému | Čeština, English | |
 
 Změna v nabídce platí hned a zůstane i po dalším spuštění. Klávesy `zi`, `zw` a `zr` přepínají jen do ukončení programu.
 
 Obrázky „ze znaků“ jsou hrubší, ale fungují v každém terminálu. Hodí se, když se ty skutečné zobrazují špatně. V terminálu bez grafiky se ze znaků skládají vždycky, takže tam tahle možnost v nabídce není.
 
 Když se video nezobrazí nebo je obraz rozbitý, přepni **Video v terminálu** na „jen ze znaků“. `mpv` se pak spustí s `--vo=tct`, což funguje v každém terminálu, a zvuk se přehraje bez okna. Automaticky se výstup volí podle terminálu: `--vo=kitty,tct`, `--vo=sixel,tct`, nebo jen `--vo=tct`.
+
+Jazyk platí i pro `--help`, chybové hlášky a tohle README. „Podle systému“ se řídí proměnnými `LC_ALL`, `LC_MESSAGES` a `LANG`, a když v nich na macOS žádný jazyk není, nastavením systému. V českém systému to znamená češtinu, v každém jiném angličtinu. O stejný jazyk si Pavouk řekne i webům, které jich nabízejí víc; jen stránky načtené přes `J` se řídí jazykem Firefoxu.
 
 ### Zvuk, video a PDF
 
@@ -263,8 +269,9 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/app/draw.rs` | kreslení na obrazovku |
 | `src/app/tests.rs` | testy ovládání |
 | `src/texts/mod.rs` | seznam textů, které program ukazuje, a výběr jazyka |
-| `src/texts/cs.rs` | texty v češtině |
-| `src/texts/style.cs.html` | ukázková stránka pro `--style` |
+| `src/texts/cs.rs`, `src/texts/en.rs` | texty v češtině a angličtině |
+| `src/texts/style.cs.html`, `src/texts/style.en.html` | ukázková stránka pro `--style` |
+| `README.en.md` | anglický překlad tohoto README, ukazuje ho i `--readme` |
 | `src/keys.rs` | tabulka klávesových zkratek, ze které vzniká i nápověda |
 | `src/bookmarks.rs` | záložky |
 | `src/net.rs` | stahování, kódování češtiny, adresní řádek |
@@ -282,7 +289,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/clipboard.rs` | kopírování do schránky |
 | `src/settings.rs` | trvalá nastavení z nabídky |
 | `src/storage.rs` | umístění souborů programu a jejich bezpečný zápis |
-| `src/platform.rs` | rozdíly mezi systémy: práva souborů, procesy a signály |
+| `src/platform.rs` | rozdíly mezi systémy: jazyk, práva souborů, procesy a signály |
 | `tests/cli.rs` | testy programu z příkazové řádky |
 | `build.rs` | seznam licencí použitých knihoven pro `--license` |
 | `licenses/` | texty licencí, které knihovny samy nepřikládají |

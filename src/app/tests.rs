@@ -438,3 +438,34 @@ fn keeps_settings_and_bookmarks() {
     t.press("q");
     assert!(t.app.quit);
 }
+
+#[test]
+fn switches_language() {
+    let mut t = Tester::with_page("language", "<title>A</title><form><input type=file></form>");
+    t.press("Oabout:help\nghgt");
+    t.press("S");
+    t.key(KeyCode::End, KeyModifiers::NONE);
+    assert!(t.screen().contains("Jazyk / Language    podle systému"), "{}", t.screen());
+    // Přes češtinu na angličtinu.
+    t.press("\n\n");
+    let screen = t.screen();
+    assert!(screen.contains("Settings") && screen.contains("Language            English"), "{screen}");
+    t.press("\x1b");
+    assert!(t.screen().contains("[file – not supported]"), "{}", t.screen());
+    // Přeložené jsou i stránky v jiném panelu a v historii.
+    t.press("gtH");
+    assert_eq!(t.title(), "Help");
+    t.press("H");
+    assert_eq!(t.message(), "This is the beginning of the history");
+    assert_eq!(start(&t.dir).language, 2);
+
+    // Vejde se i text, který je v angličtině delší.
+    t.press("S");
+    for _ in 0..5 {
+        let screen = t.screen();
+        assert!(!screen.lines().skip(8).take(9).any(|l| l.contains('…')), "{screen}");
+        t.press("j");
+    }
+    t.key(KeyCode::Left, KeyModifiers::NONE);
+    assert!(t.screen().contains("Nastavení"));
+}

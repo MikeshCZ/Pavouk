@@ -16,11 +16,13 @@ pub enum Setting {
     Reader,
     /// Video skládat vždy ze znaků, i když terminál hlásí, že umí víc.
     TextVideo,
+    /// Jazyk rozhraní.
+    Language,
 }
 
 impl Setting {
     /// Pořadí v nabídce.
-    pub const ALL: [Self; 4] = [Self::Images, Self::Wide, Self::Reader, Self::TextVideo];
+    pub const ALL: [Self; 5] = [Self::Images, Self::Wide, Self::Reader, Self::TextVideo, Self::Language];
 
     /// Jméno v souboru.
     fn key(self) -> &'static str {
@@ -29,6 +31,7 @@ impl Setting {
             Self::Wide => "wide",
             Self::Reader => "reader",
             Self::TextVideo => "text_video",
+            Self::Language => "language",
         }
     }
 
@@ -38,6 +41,7 @@ impl Setting {
             Self::Wide => t().settings.wide.label,
             Self::Reader => t().settings.reader.label,
             Self::TextVideo => t().settings.text_video.label,
+            Self::Language => t().settings.language.label,
         }
     }
 
@@ -50,6 +54,8 @@ impl Setting {
             Self::Wide => (vec![false.into(), true.into()], &texts.wide.values),
             Self::Reader => (vec![false.into(), true.into()], &texts.reader.values),
             Self::TextVideo => (vec![false.into(), true.into()], &texts.text_video.values),
+            // Pořadí odpovídá `texts::choose`.
+            Self::Language => (vec!["auto".into(), "cs".into(), "en".into()], &texts.language.values),
         };
         values.into_iter().zip(labels.iter().copied()).collect()
     }
@@ -69,7 +75,7 @@ impl Setting {
             Self::Images => Some("zi"),
             Self::Wide => Some("zw"),
             Self::Reader => Some("zr"),
-            Self::TextVideo => None,
+            Self::TextVideo | Self::Language => None,
         }
     }
 }
@@ -130,16 +136,16 @@ mod tests {
 
         let ((mut a, warning), (mut b, _)) = (load(), load());
         assert_eq!(warning, None);
-        assert_eq!(values(), [0, 0, 0, 0]);
+        assert_eq!(values(), [0, 0, 0, 0, 0]);
         a.set(Setting::TextVideo, 1).unwrap();
         b.set(Setting::Images, 2).unwrap();
-        assert_eq!(values(), [2, 0, 0, 1]);
+        assert_eq!(values(), [2, 0, 0, 1, 0]);
         b.set(Setting::Images, 1).unwrap();
-        assert_eq!(values(), [1, 0, 0, 1]);
+        assert_eq!(values(), [1, 0, 0, 1, 0]);
 
         // Neznámé klíče mohla uložit novější verze.
-        std::fs::write(&path, r#"{"nove": 1, "images": false, "wide": "ano", "reader": true}"#).unwrap();
-        assert_eq!(values(), [2, 0, 1, 0]);
+        std::fs::write(&path, r#"{"nove": 1, "images": false, "wide": "ano", "reader": true, "language": "en"}"#).unwrap();
+        assert_eq!(values(), [2, 0, 1, 0, 2]);
         a.set(Setting::Reader, 0).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().contains("nove"));
 

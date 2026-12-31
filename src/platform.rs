@@ -1,4 +1,4 @@
-//! Vše, co se mezi systémy liší nebo na Windows nejde stejně: práva souborů, procesy a signály.
+//! Vše, co se mezi systémy liší nebo na Windows nejde stejně: jazyk, práva souborů, procesy a signály.
 
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io;
@@ -9,6 +9,14 @@ use std::process::Command;
 
 /// Příkaz, který otevře adresu ve výchozí aplikaci.
 pub const OPENER: &str = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+
+/// Jazyk, který má uživatel nastavený v systému, například `cs-CZ`.
+pub fn language() -> Option<String> {
+    // Přednost mají proměnné prostředí i na macOS. `C` ale neznamená angličtinu, jen že jazyk nikdo nevybral.
+    let mut variables = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().filter_map(|name| std::env::var(name).ok());
+    let chosen = |value: &String| !matches!(value.split('.').next(), Some("" | "C" | "POSIX"));
+    variables.find(|v| !v.is_empty()).filter(chosen).or_else(sys_locale::get_locale)
+}
 
 /// Otevře pro zápis prázdný soubor, který smí číst jen vlastník.
 pub fn private_file(path: &Path) -> io::Result<File> {

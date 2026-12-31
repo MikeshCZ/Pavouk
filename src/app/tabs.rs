@@ -133,6 +133,12 @@ impl Tabs {
         self.list.iter().any(|t| t.loading.is_some())
     }
 
+    /// Všechny stránky v paměti včetně historie a zavřených panelů.
+    pub(super) fn views_mut(&mut self) -> impl Iterator<Item = &mut View> {
+        let tabs = self.list.iter_mut().chain(&mut self.closed);
+        tabs.flat_map(|t| std::iter::once(&mut t.view).chain(&mut t.back).chain(&mut t.forward))
+    }
+
     /// Panel, který čeká na odpověď s tímto číslem.
     pub(super) fn waiting_for(&mut self, id: u64) -> Option<&mut Tab> {
         self.list.iter_mut().find(|t| t.loading.as_ref().is_some_and(|l| l.id == id))

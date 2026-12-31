@@ -78,7 +78,8 @@ fn readme() -> String {
     let after = rest.find("\n## ").map_or("", |at| &rest[at + 1..]);
     let text = format!("{before}{after}")
         .replace("assets/logo-8bit-napis.png", "about:napis")
-        .replace("](LICENSE)", "](about:license)");
+        .replace("](LICENSE)", "](about:license)")
+        .replace("](README", concat!("](", env!("CARGO_PKG_REPOSITORY"), "/blob/main/README"));
     let mut html = String::from("<title>README</title>");
     pulldown_cmark::html::push_html(&mut html, Parser::new_ext(&text, Options::ENABLE_TABLES));
     html
@@ -152,76 +153,96 @@ mod tests {
     use super::*;
     use crate::player;
     use crate::render::{Item, line_text, render};
+    use crate::settings::Setting;
+    use crate::texts;
+
+    /// Provede test ve všech jazycích.
+    fn in_all_languages(test: impl Fn()) {
+        for choice in 1..Setting::Language.count() {
+            texts::choose(choice);
+            test();
+        }
+    }
 
     #[test]
     fn help_and_readme_cover_all_keys() {
-        let readme = include_str!("../README.md");
-        let readme = readme.split("### Ovládání").nth(1).unwrap().split("\n### ").next().unwrap();
-        for (key, action) in keys::BINDINGS {
-            if matches!(action, Action::SwitchTab(_)) {
-                continue;
+        in_all_languages(|| {
+            let readme = t().pages.readme;
+            let key_tables = readme.split("\n### ").find(|part| part.contains("| `gg` / `G`,")).unwrap();
+            for (key, action) in keys::BINDINGS {
+                if matches!(action, Action::SwitchTab(_)) {
+                    continue;
+                }
+                assert!(t().help.rows.iter().any(|row| row.0.contains(action)), "v nápovědě chybí {action:?}");
+                assert!(key_tables.contains(&format!("`{key}`")) || *key == "Space", "v README chybí {key}");
             }
-            assert!(t().help.rows.iter().any(|row| row.0.contains(action)), "v nápovědě chybí {action:?}");
-            assert!(readme.contains(&format!("`{key}`")) || *key == "Space", "v README chybí {key}");
-        }
-        assert!(help().contains("<td>mezerník PgDn Ctrl+F / PgUp Ctrl+B<td>"));
+            assert!(help().contains(&format!("<td>{} PgDn Ctrl+F / PgUp Ctrl+B<td>", t().help.space)));
+        });
     }
 
     #[test]
     fn license_covers_libraries() {
-        let html = license();
-        assert!(html.contains(t().license.rust_library) && !html.contains("STANDARD_LIBRARY"));
-        assert!(html.contains("https://github.com/") && html.contains("END OF TERMS AND CONDITIONS"));
-        // Přímé závislosti z Cargo.toml.
-        let manifest = include_str!("../Cargo.toml");
-        let section = manifest.split("[dependencies]").nth(1).unwrap().split("\n[").next().unwrap();
-        for name in section.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once(" = ")).map(|l| l.0) {
-            assert!(html.contains(&format!(">{name}</a>")), "chybí {name}");
-        }
-        assert!(html.contains("Mozilla Public License Version 2.0") && html.contains("The Rust Project Contributors"));
+        in_all_languages(|| {
+            let html = license();
+            assert!(html.contains(t().license.rust_library) && !html.contains("STANDARD_LIBRARY"));
+            assert!(html.contains("https://github.com/") && html.contains("END OF TERMS AND CONDITIONS"));
+            // Přímé závislosti z Cargo.toml.
+            let manifest = include_str!("../Cargo.toml");
+            let section = manifest.split("[dependencies]").nth(1).unwrap().split("\n[").next().unwrap();
+            for name in section.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once(" = ")).map(|l| l.0) {
+                assert!(html.contains(&format!(">{name}</a>")), "chybí {name}");
+            }
+            assert!(html.contains("Mozilla Public License Version 2.0") && html.contains("The Rust Project Contributors"));
+        });
     }
 
     #[test]
     fn home_shows_version_on_the_right() {
-        let page = internal_page(about("home").url, &Bookmarks::load(None).0).unwrap();
-        let version = concat!("v", env!("CARGO_PKG_VERSION"));
-        let layout = render(&page, 60, None, true, None);
-        let line = layout.lines.iter().find(|l| line_text(l).starts_with("Pavouk")).unwrap();
-        assert_eq!(line_text(line), format!("Pavouk{version:>54}"));
-        assert!(line.last().unwrap().style.add_modifier.contains(ratatui::style::Modifier::ITALIC));
+        in_all_languages(|| {
+            let page = internal_page(about("home").url, &Bookmarks::load(None).0).unwrap();
+            let version = concat!("v", env!("CARGO_PKG_VERSION"));
+            let layout = render(&page, 60, None, true, None);
+            let line = layout.lines.iter().find(|l| line_text(l).starts_with("Pavouk")).unwrap();
+            assert_eq!(line_text(line), format!("Pavouk{version:>54}"));
+            assert!(line.last().unwrap().style.add_modifier.contains(ratatui::style::Modifier::ITALIC));
 
-        // V úzkém okně se verze přesune pod nadpis.
-        let layout = render(&page, 10, None, true, None);
-        let lines: Vec<_> = layout.lines.iter().map(|l| line_text(l).trim().to_string()).collect();
-        assert!(lines.windows(2).any(|w| w == ["Pavouk", version]), "{lines:?}");
+            // V úzkém okně se verze přesune pod nadpis.
+            let layout = render(&page, 10, None, true, None);
+            let lines: Vec<_> = layout.lines.iter().map(|l| line_text(l).trim().to_string()).collect();
+            assert!(lines.windows(2).any(|w| w == ["Pavouk", version]), "{lines:?}");
+        });
     }
 
     #[test]
     fn readme_is_self_contained() {
-        let page = internal_page(about("readme").url, &Bookmarks::load(None).0).unwrap();
-        let layout = render(&page, 100, None, true, None);
-        let text: Vec<_> = layout.lines.iter().map(line_text).collect();
-        assert!(text.iter().any(|l| l.starts_with("├─") && l.contains('┼')), "tabulky se nepřevedly");
-        // Odkaz na soubor v repozitáři by v programu nikam nevedl, `readme` ho musí nahradit.
-        for item in &layout.items {
-            let Item::Link(href) = item else { panic!("nečekaný prvek {item:?}") };
-            let known = href.strip_prefix("about:").is_some_and(|name| static_page(name).is_some());
-            assert!(href.starts_with("https://") || known, "{href}");
-        }
-        let html = readme();
-        assert!(html.contains("about:napis") && !html.contains("assets/"));
-        assert!(html.contains("<h2>Funkce</h2>") && !html.contains("<h2>Ukázky</h2>"));
+        in_all_languages(|| {
+            let page = internal_page(about("readme").url, &Bookmarks::load(None).0).unwrap();
+            let layout = render(&page, 100, None, true, None);
+            let text: Vec<_> = layout.lines.iter().map(line_text).collect();
+            assert!(text.iter().any(|l| l.starts_with("├─") && l.contains('┼')), "tabulky se nepřevedly");
+            // Odkaz na soubor v repozitáři by v programu nikam nevedl, `readme` ho musí nahradit.
+            for item in &layout.items {
+                let Item::Link(href) = item else { panic!("nečekaný prvek {item:?}") };
+                let known = href.strip_prefix("about:").is_some_and(|name| static_page(name).is_some());
+                assert!(href.starts_with("https://") || known, "{href}");
+            }
+            let html = readme();
+            assert!(html.contains("about:napis") && !html.contains("assets/"));
+            assert!(!html.contains("assets/screen") && html.matches("<h2>").count() >= 7);
+        });
     }
 
     #[test]
     fn style_page_offers_existing_samples() {
-        // Ukázková stránka odkazuje jen na ukázky, které opravdu existují.
-        let page = internal_page(about("style").url, &Bookmarks::load(None).0).unwrap();
-        let items = render(&page, 80, None, true, None).items;
-        let samples: Vec<_> = items.iter().filter_map(|i| if let Item::Media { src, .. } = i { Some(src) } else { None }).collect();
-        let (internal, web): (Vec<_>, Vec<_>) = samples.into_iter().partition(|s| s.starts_with("about:"));
-        assert_eq!(internal.len(), 3);
-        assert!(internal.iter().all(|s| player::sample(s.strip_prefix("about:").unwrap()).is_some()));
-        assert_eq!(web, ["https://www.youtube.com/watch?v=Vq2Ndje2YJo"]);
+        in_all_languages(|| {
+            // Ukázková stránka odkazuje jen na ukázky, které opravdu existují.
+            let page = internal_page(about("style").url, &Bookmarks::load(None).0).unwrap();
+            let items = render(&page, 80, None, true, None).items;
+            let samples: Vec<_> = items.iter().filter_map(|i| if let Item::Media { src, .. } = i { Some(src) } else { None }).collect();
+            let (internal, web): (Vec<_>, Vec<_>) = samples.into_iter().partition(|s| s.starts_with("about:"));
+            assert_eq!(internal.len(), 3);
+            assert!(internal.iter().all(|s| player::sample(s.strip_prefix("about:").unwrap()).is_some()));
+            assert_eq!(web, ["https://www.youtube.com/watch?v=Vq2Ndje2YJo"]);
+        });
     }
 }

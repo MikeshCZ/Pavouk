@@ -363,6 +363,7 @@ impl App {
                 .into(),
                 Setting::Wide => texts.wide_hint.into(),
                 Setting::Reader => texts.reader_hint.into(),
+                Setting::Language => texts.language_hint.into(),
                 Setting::TextVideo if self.text_only() => (texts.video_only_text)(&output),
                 Setting::TextVideo if self.text_video => (texts.video_text)(&output),
                 Setting::TextVideo => (texts.video_best)(&output),

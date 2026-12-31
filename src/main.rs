@@ -22,9 +22,13 @@ use std::io::Write;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
+use settings::{Setting, Settings};
 use texts::t;
 
 fn main() -> ExitCode {
+    // Na případnou chybu v nastavení upozorní až rozhraní.
+    let (settings, _) = Settings::load(storage::Paths::of_user().settings);
+    texts::choose(settings.get(Setting::Language));
     let mut dump = false;
     let mut reader = false;
     let mut internal = None;

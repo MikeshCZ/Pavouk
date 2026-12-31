@@ -1,17 +1,72 @@
 //! Texty, které Pavouk ukazuje uživateli. Každý jazyk má vlastní soubor.
 //!
-//! Další jazyk se přidá jako soubor vedle `cs.rs` a výběr v [`t`]. Na chybějící text i na text se špatným
-//! počtem doplňovaných hodnot upozorní překladač.
+//! Další jazyk se přidá jako soubor vedle `cs.rs`, řádek v [`LANGUAGES`] a možnost v nastavení. Na chybějící text
+//! i na text se špatným počtem doplňovaných hodnot upozorní překladač.
 
 mod cs;
+mod en;
 
 use std::fmt::Display;
 
 use crate::keys::Action;
+use crate::platform;
 
-/// Texty v jazyce uživatele. Jediné místo, kde se jazyk vybírá.
+/// Kódy jazyků a jejich texty ve stejném pořadí jako v nastavení.
+static LANGUAGES: [(&str, &Texts); 2] = [("cs", &cs::TEXTS), ("en", &en::TEXTS)];
+
+/// Pro systémy v jazyce, který Pavouk neumí.
+const FALLBACK: &str = "en";
+
+/// Texty v jazyce uživatele.
 pub fn t() -> &'static Texts {
-    &cs::TEXTS
+    LANGUAGES[current::get()].1
+}
+
+/// Vybere jazyk podle pořadí možnosti v nastavení. První znamená jazyk systému.
+pub fn choose(choice: usize) {
+    current::set(match choice {
+        0 => best(platform::language().as_deref()),
+        n => n - 1,
+    });
+}
+
+/// Pořadí jazyka, který nejlíp odpovídá označení jako `cs-CZ` nebo `cs_CZ.UTF-8`.
+fn best(locale: Option<&str>) -> usize {
+    let code = locale.and_then(|l| l.split(['-', '_', '.', '@']).next()).unwrap_or("");
+    let find = |code: &str| LANGUAGES.iter().position(|l| l.0.eq_ignore_ascii_case(code));
+    find(code).or_else(|| find(FALLBACK)).unwrap_or(0)
+}
+
+/// Pořadí vybraného jazyka v [`LANGUAGES`].
+#[cfg(not(test))]
+mod current {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static CURRENT: AtomicUsize = AtomicUsize::new(0);
+
+    pub fn get() -> usize {
+        CURRENT.load(Ordering::Relaxed)
+    }
+
+    pub fn set(language: usize) {
+        CURRENT.store(language, Ordering::Relaxed);
+    }
+}
+
+/// Testy běží souběžně ve vláknech jednoho procesu, proto má každé vlastní jazyk. Výchozí je čeština.
+#[cfg(test)]
+mod current {
+    use std::cell::Cell;
+
+    thread_local!(static CURRENT: Cell<usize> = const { Cell::new(0) });
+
+    pub fn get() -> usize {
+        CURRENT.get()
+    }
+
+    pub fn set(language: usize) {
+        CURRENT.set(language);
+    }
 }
 
 type Text = &'static str;
@@ -141,12 +196,15 @@ pub struct Settings {
     pub wide: Choices<2>,
     pub reader: Choices<2>,
     pub text_video: Choices<2>,
+    /// Jméno i jazyky musí poznat i ten, kdo nerozumí tomu současnému.
+    pub language: Choices<3>,
     pub images_only_text: Text,
     pub images_best: Text,
     pub images_text: Text,
     pub images_nothing: Text,
     pub wide_hint: Text,
     pub reader_hint: Text,
+    pub language_hint: Text,
     /// Doplní se přepínač pro `mpv`.
     pub video_only_text: Fill,
     pub video_text: Fill,
@@ -284,4 +342,41 @@ pub struct Media {
     pub not_playable: Fill,
     pub playing_audio: Text,
     pub paused: Text,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_system_language() {
+        let code = |locale| LANGUAGES[best(locale)].0;
+        assert_eq!(["cs", "cs-CZ", "cs_CZ.UTF-8", "CS"].map(|l| code(Some(l))), ["cs"; 4]);
+        assert_eq!(["en_US.UTF-8", "de-DE", "csb_PL", "C", ""].map(|l| code(Some(l))), ["en"; 5]);
+        assert_eq!(code(None), "en");
+    }
+
+    #[test]
+    fn languages_match() {
+        // Stejné klávesy ve stejném pořadí a značky ukázkové stránky.
+        let keys = |t: &Texts| t.help.rows.iter().map(|row| row.0).collect::<Vec<_>>();
+        let tags = |t: &Texts| -> Vec<String> {
+            let names = t.pages.style.split('<').skip(1).map(|s| s.split([' ', '>']).next().unwrap().to_string());
+            names.collect()
+        };
+        for (code, texts) in &LANGUAGES {
+            assert!(keys(texts) == keys(&cs::TEXTS), "{code}");
+            assert_eq!(tags(texts), tags(&cs::TEXTS), "{code}");
+            assert!(texts.pages.readme.contains(texts.pages.readme_gallery), "{code}");
+        }
+        assert_eq!(cs::TEXTS.settings.language.values.len(), LANGUAGES.len() + 1);
+    }
+
+    #[test]
+    fn english_is_translated() {
+        let source = include_str!("en.rs").lines().filter(|l| !l.starts_with("//!") && !l.contains("Čeština"));
+        for line in source {
+            assert!(!line.to_lowercase().contains(|c| "áčďéěíňóřšťúůýž".contains(c)), "{line}");
+        }
+    }
 }

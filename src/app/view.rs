@@ -5,12 +5,14 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use url::Url;
 
 use super::App;
+use crate::bookmarks::Bookmarks;
 use crate::images::{Show, Sizes, Store};
 use crate::page::Page;
+use crate::pages::internal_page;
 use crate::reader::{self, Article};
 use crate::render::{Item, Layout, line_text, render};
 use crate::settings::Setting;
-use crate::texts::t;
+use crate::texts::{self, t};
 
 const TEXT_WIDTH: u16 = 100;
 /// V režimu čtení jsou řádky kratší, lépe se sledují očima.
@@ -50,6 +52,15 @@ impl View {
     /// Rozvrhne stránku znovu, protože se změnil její obsah.
     pub(super) fn refresh(&mut self, images: &Store) {
         self.relayout(self.look, images);
+    }
+
+    /// Složí vnitřní stránku znovu v současném jazyce. Zůstane přibližně na stejném místě.
+    fn translate(&mut self, bookmarks: &Bookmarks, images: &Store) {
+        let url = &self.page.url;
+        let Some(page) = (url.scheme() == "about").then(|| internal_page(url.clone(), bookmarks)).flatten() else { return };
+        let (scroll, lines) = (self.scroll, self.layout.lines.len());
+        *self = Self::new(page, self.look, images);
+        self.scroll_to(scroll * self.layout.lines.len() / lines.max(1));
     }
 
     pub(super) fn relayout(&mut self, look: Look, images: &Store) {
@@ -275,6 +286,7 @@ impl App {
             Setting::Wide => self.wide.into(),
             Setting::Reader => self.reader.into(),
             Setting::TextVideo => self.text_video.into(),
+            Setting::Language => self.language,
         }
     }
 
@@ -285,10 +297,11 @@ impl App {
 
     /// Přepne na další, nebo předchozí možnost do ukončení programu. Trvale ji ukládá jen nabídka.
     pub(super) fn step(&mut self, setting: Setting, forward: bool) {
+        let count = setting.count();
+        let step = if forward { 1 } else { count - 1 };
         match setting {
             Setting::Images => {
-                let count = setting.count();
-                let next = |show: Show| Show::ALL[(show as usize + if forward { 1 } else { count - 1 }) % count];
+                let next = |show: Show| Show::ALL[(show as usize + step) % count];
                 let mut show = next(self.images.show);
                 // Bez grafiky by se proti zapnutým obrázkům nic nezměnilo.
                 if show == Show::Text && self.text_only() {
@@ -306,7 +319,23 @@ impl App {
             }
             Setting::Reader => self.toggle_reader(),
             Setting::TextVideo => self.text_video = !self.text_video,
+            Setting::Language => {
+                self.language = (self.language + step) % count;
+                texts::choose(self.language);
+                self.translate();
+            }
         }
+    }
+
+    /// Promítne změnu jazyka do otevřených stránek. Chybové stránky zůstanou, jak byly, do nového načtení.
+    fn translate(&mut self) {
+        self.replace_pictures();
+        for view in self.tabs.views_mut() {
+            view.translate(&self.bookmarks, &self.images);
+        }
+        // Do cizích stránek doplňuje Pavouk popisky až při rozvržení.
+        self.images.version += 1;
+        self.fit();
     }
 
     /// Obrázky na obrazovce se změní. Terminál se proto musí překreslit celý, jinak by po nich mohly zůstat zbytky.

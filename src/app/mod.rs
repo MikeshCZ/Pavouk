@@ -59,6 +59,8 @@ struct App {
     reader: bool,
     /// Video skládat vždy ze znaků.
     text_video: bool,
+    /// Pořadí možnosti jazyka v nastavení.
+    language: usize,
     /// Oblast s textem stránky při posledním kreslení.
     area: Rect,
     /// Řádek s panely při posledním kreslení, prázdný při jediném panelu.
@@ -185,6 +187,7 @@ impl App {
             wide: on(Setting::Wide),
             reader: on(Setting::Reader),
             text_video: on(Setting::TextVideo),
+            language: settings.get(Setting::Language),
             settings,
             area,
             tab_row: Rect::ZERO,
