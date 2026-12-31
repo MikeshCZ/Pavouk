@@ -5,6 +5,8 @@ mod input;
 mod media;
 mod navigate;
 mod tabs;
+#[cfg(test)]
+mod tests;
 mod view;
 
 use std::io::{self, IsTerminal};
@@ -32,7 +34,7 @@ use crate::pages::{about, internal_page};
 use crate::player::{self, Playback};
 use crate::render::truecolor;
 use crate::settings::{Setting, Settings};
-use crate::storage;
+use crate::storage::Paths;
 
 struct App {
     agent: ureq::Agent,
@@ -100,7 +102,8 @@ pub fn run(url: Option<Url>, reader: bool) -> io::Result<()> {
 
     let result = (|| {
         let size = terminal.size()?;
-        let mut app = App::new(Rect::new(1, 1, size.width.saturating_sub(2), size.height.saturating_sub(2)), picker);
+        let area = Rect::new(1, 1, size.width.saturating_sub(2), size.height.saturating_sub(2));
+        let mut app = App::new(area, picker, Paths::of_user());
         app.reader |= reader;
         app.shared_memory = shared_memory;
         if let Some(url) = url {
@@ -158,18 +161,16 @@ fn shares_memory(picker: &Picker) -> bool {
 }
 
 impl App {
-    fn new(area: Rect, picker: Picker) -> Self {
-        let dirs = storage::dirs();
-        let data = |name: &str| dirs.as_ref().map(|d| d.data_dir().join(name));
-        let (bookmarks, bookmarks_warning) = Bookmarks::load(data("bookmarks.tsv"));
+    fn new(area: Rect, picker: Picker, paths: Paths) -> Self {
+        let (bookmarks, bookmarks_warning) = Bookmarks::load(paths.bookmarks);
         let page = internal_page(about("home").url, &bookmarks).expect("domovská stránka existuje");
         let (tx, rx) = channel();
         let agent = net::agent();
-        let (settings, settings_warning) = Settings::load(dirs.as_ref().map(|d| d.config_dir().join("settings.json")));
+        let (settings, settings_warning) = Settings::load(paths.settings);
         let mut images = Store::new(picker, agent.clone());
         images.show = Show::ALL[settings.get(Setting::Images)];
         let on = |setting| settings.get(setting) == 1;
-        let (cookies, cookies_warning) = Cookies::load(data("cookies.json"), &agent);
+        let (cookies, cookies_warning) = Cookies::load(paths.cookies, &agent);
         let message = [bookmarks_warning, cookies_warning, settings_warning].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
         let mut app = Self {
             agent,

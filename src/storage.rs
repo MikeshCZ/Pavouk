@@ -2,7 +2,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
 
@@ -11,6 +11,25 @@ use crate::platform;
 /// Složky pro data, nastavení a dočasné soubory. `None`, když systém nezná domovský adresář.
 pub fn dirs() -> Option<ProjectDirs> {
     ProjectDirs::from("", "", "pavouk")
+}
+
+/// Soubory, ve kterých si program pamatuje data mezi spuštěními. `None` znamená, že je není kam uložit.
+#[derive(Default)]
+pub struct Paths {
+    pub bookmarks: Option<PathBuf>,
+    pub cookies: Option<PathBuf>,
+    pub settings: Option<PathBuf>,
+}
+
+impl Paths {
+    pub fn of_user() -> Self {
+        let Some(dirs) = dirs() else { return Self::default() };
+        Self {
+            bookmarks: Some(dirs.data_dir().join("bookmarks.tsv")),
+            cookies: Some(dirs.data_dir().join("cookies.json")),
+            settings: Some(dirs.config_dir().join("settings.json")),
+        }
+    }
 }
 
 /// Zámek proti souběžnému zápisu; uvolní se zavřením souboru.

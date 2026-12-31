@@ -1,0 +1,440 @@
+//! Testy ovládání: stisknuté klávesy a co je po nich na obrazovce.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::Rect;
+use ratatui_image::picker::Picker;
+use url::Url;
+
+use super::App;
+use super::tabs::Nav;
+use super::view::View;
+use crate::net::{Request, Response};
+use crate::page::Page;
+use crate::storage::Paths;
+
+const WIDTH: u16 = 80;
+const HEIGHT: u16 = 24;
+
+/// Program s vlastní dočasnou složkou, takže nesahá na data uživatele.
+struct Tester {
+    app: App,
+    dir: PathBuf,
+}
+
+impl Drop for Tester {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn start(dir: &Path) -> App {
+    let file = |name: &str| Some(dir.join(name));
+    let paths = Paths { bookmarks: file("bookmarks.tsv"), cookies: file("cookies.json"), settings: file("settings.json") };
+    App::new(Rect::new(1, 1, WIDTH - 2, HEIGHT - 2), Picker::halfblocks(), paths)
+}
+
+impl Tester {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("pavouk-test-app-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Bez symbolických odkazů, ať adresy souborů odpovídají těm na stránkách.
+        let dir = dir.canonicalize().unwrap();
+        Self { app: start(&dir), dir }
+    }
+
+    /// Program, který ukazuje stránku `html` uloženou v souboru `a.html`.
+    fn with_page(name: &str, html: &str) -> Self {
+        let mut tester = Self::new(name);
+        tester.write("a.html", html);
+        let url = tester.url("a.html");
+        let response = Response { url: url.clone(), status: 200, html: html.into(), pdf: None };
+        tester.app.show(Page::new(Request::get(url), response), Nav::Push);
+        tester
+    }
+
+    fn write(&self, name: &str, html: &str) {
+        std::fs::write(self.dir.join(name), html).unwrap();
+    }
+
+    fn url(&self, name: &str) -> Url {
+        Url::from_file_path(self.dir.join(name)).unwrap()
+    }
+
+    fn key(&mut self, code: KeyCode, modifiers: KeyModifiers) {
+        self.app.event(Event::Key(KeyEvent::new(code, modifiers)));
+    }
+
+    /// Klávesy bez Ctrl a Alt: každý znak je jedna, `\t` je tabulátor, `\n` Enter a `\x1b` Esc.
+    fn press(&mut self, keys: &str) {
+        for c in keys.chars() {
+            let code = match c {
+                '\t' => KeyCode::Tab,
+                '\n' => KeyCode::Enter,
+                '\x1b' => KeyCode::Esc,
+                c => KeyCode::Char(c),
+            };
+            self.key(code, KeyModifiers::NONE);
+        }
+    }
+
+    fn ctrl(&mut self, c: char) {
+        self.key(KeyCode::Char(c), KeyModifiers::CONTROL);
+    }
+
+    /// Počká, až se načtou všechny panely.
+    fn wait(&mut self) {
+        while self.app.tabs().any(|t| t.loading.is_some()) {
+            let (id, result) = self.app.rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            self.app.loaded(id, result);
+        }
+        self.app.fit();
+    }
+
+    fn view(&self) -> &View {
+        &self.app.tab.view
+    }
+
+    fn scroll(&self) -> usize {
+        self.view().scroll
+    }
+
+    fn title(&self) -> &str {
+        &self.view().page.title
+    }
+
+    fn message(&self) -> &str {
+        self.app.message.as_deref().unwrap_or("")
+    }
+
+    fn values(&self) -> Vec<&str> {
+        self.view().page.fields.iter().map(|f| f.value.as_str()).collect()
+    }
+
+    fn screen(&mut self) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).unwrap();
+        terminal.draw(|f| self.app.draw(f)).unwrap();
+        let cells: Vec<&str> = terminal.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+        cells.chunks(WIDTH as usize).map(|row| row.concat() + "\n").collect()
+    }
+}
+
+fn long(name: &str) -> String {
+    format!("<title>{name}</title>{}", (0..100).map(|n| format!("řádek {n}<br>")).collect::<String>())
+}
+
+#[test]
+fn scrolls() {
+    let mut t = Tester::with_page("scroll", &long("Dlouhá"));
+    let mut check = |keys: &str, scroll| {
+        t.press(keys);
+        assert_eq!(t.scroll(), scroll, "{keys}");
+    };
+    check("jjj", 3);
+    check("k", 2);
+    check(" ", 22);
+    check("d", 32);
+    check("u", 22);
+    check("gg", 0);
+    check("k", 0);
+    check("G", 78);
+    check("j", 78);
+    // Neznámá druhá klávesa zkratku zruší.
+    check("gqj", 78);
+    assert_eq!(t.message(), "");
+    t.press("gq");
+    assert_eq!(t.message(), "Zkratka gq tu není");
+    for (code, scroll) in [
+        (KeyCode::Home, 0),
+        (KeyCode::Down, 1),
+        (KeyCode::PageDown, 21),
+        (KeyCode::PageUp, 1),
+        (KeyCode::Up, 0),
+        (KeyCode::End, 78),
+    ] {
+        t.key(code, KeyModifiers::NONE);
+        assert_eq!(t.scroll(), scroll, "{code:?}");
+    }
+    t.press("gg");
+    for (c, scroll) in [('f', 20), ('d', 30), ('u', 20), ('b', 0), ('j', 0)] {
+        t.ctrl(c);
+        assert_eq!(t.scroll(), scroll, "Ctrl+{c}");
+    }
+    let mouse = |kind| Event::Mouse(MouseEvent { kind, column: 5, row: 5, modifiers: KeyModifiers::NONE });
+    t.app.event(mouse(MouseEventKind::ScrollDown));
+    assert_eq!(t.scroll(), 3);
+    t.app.event(mouse(MouseEventKind::ScrollUp));
+    assert_eq!(t.scroll(), 0);
+}
+
+#[test]
+fn moves_focus_and_follows_links() {
+    let filler = "<br>x".repeat(60);
+    let html = format!("<title>A</title><a href='#dole'>dolů</a> <a href=b.html>druhá</a>{filler}<p id=dole>cíl <a href=c.html>třetí</a>");
+    let mut t = Tester::with_page("links", &html);
+    t.write("b.html", "<title>B</title>");
+    t.press("\t");
+    assert_eq!(t.view().focus, Some(0));
+    assert!(t.screen().lines().last().unwrap().contains("file://"), "dole je adresa odkazu");
+    t.press("\n");
+    assert!(t.scroll() > 30, "kotva na téže stránce");
+    // Výběr pokračuje tím, co je na obrazovce, a zpět od něj.
+    t.press("\t");
+    assert_eq!(t.view().focus, Some(2));
+    t.key(KeyCode::BackTab, KeyModifiers::NONE);
+    assert_eq!((t.view().focus, t.scroll()), (Some(1), 0));
+    t.press("\n");
+    t.wait();
+    assert_eq!(t.title(), "B");
+
+    t.press("H");
+    assert_eq!((t.title(), t.view().focus), ("A", Some(1)));
+    t.press("l");
+    assert_eq!(t.title(), "B");
+    t.press("l");
+    assert_eq!(t.message(), "Dál už nic není");
+    t.key(KeyCode::Backspace, KeyModifiers::NONE);
+    assert_eq!(t.title(), "A");
+    t.press("\x1b");
+    assert_eq!(t.view().focus, None);
+}
+
+#[test]
+fn clicks_and_hints() {
+    let html = "<title>A</title><a href=b.html>první</a> <a href=c.html>druhý</a>";
+    let mut t = Tester::with_page("hints", html);
+    t.write("b.html", "<title>B</title>");
+    t.write("c.html", "<title>C</title>");
+    t.press("f");
+    let screen = t.screen();
+    assert!(screen.contains("1rvní 2ruhý") && screen.contains("Číslo odkazu:"), "{screen}");
+    t.press("2");
+    t.wait();
+    assert_eq!(t.title(), "C");
+    t.press("Hf9");
+    assert_eq!(t.message(), "Takové číslo tu není");
+    t.press("F1");
+    t.wait();
+    assert_eq!((t.title(), t.app.tabs().count()), ("A", 2));
+
+    let click = |button, column| Event::Mouse(MouseEvent { kind: MouseEventKind::Down(button), column, row: 4, modifiers: KeyModifiers::NONE });
+    t.screen();
+    t.app.event(click(MouseButton::Middle, 2));
+    t.wait();
+    assert_eq!((t.title(), t.app.tabs().count()), ("A", 3));
+    t.app.event(click(MouseButton::Left, 2));
+    t.wait();
+    assert_eq!(t.title(), "B");
+    t.press("f");
+    assert_eq!(t.message(), "Na obrazovce není žádný odkaz");
+}
+
+#[test]
+fn fills_forms() {
+    let html = "<form action='ftp://a.cz/'><input name=a value=x><input type=checkbox name=c><input type=radio name=r value=1 checked>
+        <input type=radio name=r value=2><select name=s><option>A<option>B<option>C</select><textarea name=t></textarea>
+        <input type=password name=p><input name=b></form><form action='ftp://b.cz/'><input name=q></form>";
+    let mut t = Tester::with_page("forms", html);
+    let fields = |t: &Tester| t.view().page.fields.iter().map(|f| (f.checked, f.selected)).collect::<Vec<_>>();
+
+    t.press("i");
+    // Úpravy textu, písmena nejsou zkratky.
+    t.press("jq");
+    t.key(KeyCode::Left, KeyModifiers::NONE);
+    t.key(KeyCode::Backspace, KeyModifiers::NONE);
+    t.press("ř");
+    assert!(t.screen().contains("a: xřq"));
+    t.press("\n");
+    assert_eq!(t.values()[0], "xřq");
+    // Po potvrzení je vybrané další pole.
+    t.press("\n\t\t\n");
+    assert_eq!(fields(&t)[1..4], [(true, 0), (false, 0), (true, 0)]);
+    t.press("\t\njjjk");
+    assert!(t.screen().contains("│ B "), "nabídka možností");
+    t.press("\n");
+    assert_eq!(fields(&t)[4], (false, 1));
+    t.press("\t\nab");
+    t.key(KeyCode::Enter, KeyModifiers::ALT);
+    t.press("c\n");
+    assert_eq!(t.values()[5], "ab\nc");
+    t.press("\ntajné");
+    let screen = t.screen();
+    assert!(screen.contains("•••••") && !screen.contains("tajné"));
+    t.press("\x1b");
+    assert_eq!(t.values()[6], "", "Esc úpravu zahodí");
+    t.press("s");
+    assert_eq!(t.message(), "Formulář nejde odeslat na „ftp:“");
+
+    // Jediné textové pole se odešle Enterem.
+    t.press("\x1b");
+    t.key(KeyCode::BackTab, KeyModifiers::NONE);
+    t.press("\n");
+    t.app.event(Event::Paste("vložený\ntext".into()));
+    t.press("\n");
+    assert_eq!(*t.values().last().unwrap(), "vloženýtext");
+    assert_eq!(t.message(), "Formulář nejde odeslat na „ftp:“");
+    t.press("\x1bs");
+    assert_eq!(t.message(), "Nejdřív vyber pole formuláře klávesou Tab");
+}
+
+#[test]
+fn edits_prompt() {
+    let mut t = Tester::with_page("prompt", "<title>A</title>");
+    t.write("b.html", "<title>B</title>");
+    let typed = |t: &mut Tester| t.screen().lines().last().unwrap().split_once("hledání: ").map(|(_, s)| s.trim_end_matches([' ', '─', '╯', '└']).to_string());
+    t.press("ojedna dvě tři");
+    t.ctrl('w');
+    assert_eq!(typed(&mut t).unwrap(), "jedna dvě");
+    t.ctrl('a');
+    t.press("x");
+    t.ctrl('e');
+    t.press("y");
+    assert_eq!(typed(&mut t).unwrap(), "xjedna dvě y");
+    t.ctrl('u');
+    t.key(KeyCode::Backspace, KeyModifiers::NONE);
+    assert_eq!(typed(&mut t), None, "smazání za začátek řádek zavře");
+
+    let address = t.dir.join("b.html").display().to_string();
+    t.press(":");
+    t.press(&address);
+    t.press("\n");
+    t.wait();
+    assert_eq!(t.title(), "B");
+    t.press("e");
+    assert!(typed(&mut t).unwrap().ends_with("b.html"));
+    t.press("\x1b:q\n");
+    assert!(t.app.quit);
+}
+
+#[test]
+fn searches() {
+    let mut t = Tester::with_page("search", &long("Dlouhá"));
+    t.press("/ŘÁDEK 5\n");
+    assert_eq!(t.scroll(), 5);
+    t.press("n");
+    assert_eq!(t.scroll(), 50);
+    t.press("N");
+    assert_eq!(t.scroll(), 5);
+    t.press("/řádek 99\n");
+    assert_eq!(t.scroll(), 78);
+    t.press("n");
+    assert_eq!(t.message(), "Další výskyty jsou už na obrazovce");
+    t.press("/nic\n");
+    assert_eq!(t.message(), "„nic“ na stránce není");
+    t.press("\x1bn");
+    assert_eq!(t.message(), "", "Esc hledání ukončí");
+}
+
+#[test]
+fn handles_tabs() {
+    let mut t = Tester::with_page("tabs", "<title>A</title><a href=b.html>b</a>");
+    t.write("b.html", "<title>B</title><a href=x>x</a>");
+    t.press("x");
+    assert_eq!(t.message(), "Poslední panel. Pavouka ukončíš klávesou q");
+    t.press("\tT");
+    assert_eq!((t.message(), t.title()), ("Otevřeno v panelu 2", "A"));
+    t.wait();
+    t.press("t\n");
+    assert_eq!(t.title(), "Pavouk");
+    let titles = |t: &Tester| t.app.tabs().map(|t| t.title().to_string()).collect::<Vec<_>>();
+    assert_eq!(titles(&t), ["A", "B", "Pavouk"]);
+    let screen = t.screen();
+    assert!(screen.contains("Panely") && screen.contains(" 1 A") && screen.contains(" 2 B"), "{screen}");
+
+    // Dokola oběma směry.
+    t.press("gt");
+    assert_eq!(t.title(), "A");
+    t.press(",");
+    assert_eq!(t.title(), "Pavouk");
+    t.press("gT");
+    assert_eq!(t.title(), "B");
+    t.press(".");
+    assert_eq!(t.title(), "Pavouk");
+    t.key(KeyCode::Char('1'), KeyModifiers::ALT);
+    assert_eq!((t.title(), t.view().focus), ("A", Some(0)));
+    t.key(KeyCode::Char('9'), KeyModifiers::ALT);
+    assert_eq!(t.title(), "A");
+    t.key(KeyCode::PageUp, KeyModifiers::CONTROL);
+    assert_eq!(t.title(), "Pavouk");
+
+    // Po zavření posledního se ukáže předchozí, po zavření prostředního následující.
+    t.press("x");
+    assert_eq!((t.title(), titles(&t).len()), ("B", 2));
+    t.press(",");
+    t.ctrl('w');
+    assert_eq!((t.title(), titles(&t)), ("B", vec!["B".to_string()]));
+    t.press("X");
+    assert_eq!((t.title(), titles(&t)), ("A", vec!["B".to_string(), "A".to_string()]));
+    t.press("X");
+    assert_eq!(titles(&t), ["B", "A", "Pavouk"]);
+    t.press("X");
+    assert_eq!(t.message(), "Žádný zavřený panel");
+    t.screen();
+    t.app.event(Event::Mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: 3, row: 1, modifiers: KeyModifiers::NONE }));
+    assert_eq!(t.title(), "B");
+}
+
+#[test]
+fn asks_before_dangerous_actions() {
+    let mut t = Tester::with_page("confirm", "<title>A</title>");
+    t.press("C");
+    assert!(t.message().starts_with("Smazat všechny cookies"));
+    t.press("jC");
+    assert!(t.message().starts_with("Smazat všechny cookies"), "jiná klávesa potvrzení ruší");
+    t.press("C");
+    assert_eq!(t.message(), "Cookies smazány");
+
+    let url = Url::parse("http://127.0.0.1:1/").unwrap();
+    let request = Request { url: url.clone(), post: Some(Vec::new()), js: false };
+    t.app.show(Page::new(request, Response { url, status: 200, html: String::new(), pdf: None }), Nav::Push);
+    let loading = |t: &Tester| t.app.tabs().any(|t| t.loading.is_some());
+    t.press("r");
+    assert!(t.message().contains("Odeslat ho znovu?") && !loading(&t));
+    t.press("Cr");
+    assert!(!loading(&t), "potvrzení platí jen pro stejnou klávesu");
+    t.press("r");
+    assert!(loading(&t));
+    t.press("\x1b");
+    assert_eq!((t.message(), loading(&t)), ("Načítání zrušeno", false));
+    t.press("J");
+    assert_eq!(t.message(), "Výsledek odeslaného formuláře přes Firefox načíst nejde");
+}
+
+#[test]
+fn keeps_settings_and_bookmarks() {
+    let mut t = Tester::with_page("settings", "<title>A</title><p>text</p>");
+    t.press("zw");
+    assert!(t.app.wide);
+    t.press("Sj");
+    let screen = t.screen();
+    assert!(screen.contains("Nastavení") && screen.contains("Šířka textu         celé okno"), "{screen}");
+    // Klávesy platí jen do ukončení, nabídka ukládá.
+    assert!(!start(&t.dir).wide);
+    t.press("\n\nj ");
+    let next = start(&t.dir);
+    assert_eq!((next.wide, next.reader), (true, true));
+    t.press("qzr");
+    assert_eq!((t.app.reader, t.message()), (false, "Režim čtení vypnutý"));
+    t.press("zi");
+    assert_eq!(t.message(), "Obrázky vypnuté", "bez grafiky se možnost ze znaků přeskočí");
+
+    t.press("b");
+    assert_eq!(t.message(), "Záložka přidána");
+    assert!(t.screen().contains("★ A"));
+    t.press("B");
+    assert_eq!(t.title(), "Záložky");
+    assert!(t.screen().contains("• A"));
+    t.press("b");
+    assert_eq!(t.message(), "Vnitřní stránky do záložek nepatří");
+    t.press("ghHHb");
+    assert_eq!((t.title(), t.message()), ("A", "Záložka odebrána"));
+    t.press("?");
+    assert_eq!(t.title(), "Nápověda");
+    t.key(KeyCode::F(1), KeyModifiers::NONE);
+    t.press("q");
+    assert!(t.app.quit);
+}
