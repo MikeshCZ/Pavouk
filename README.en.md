@@ -193,7 +193,8 @@ The same overview is shown in the program with `?` or `F1`. The shortcuts are ba
 | `zw` | change the text width |
 | `S` | settings |
 | `C` `C` | delete all stored cookies (the second press confirms) |
-| `q`, `:q`, `Ctrl+C` | quit |
+| `q`, `:q` | quit, asks first when several tabs are open |
+| `Ctrl+C` | quit without asking |
 
 Copying with `yy` uses `pbcopy` on macOS and `wl-copy`, `xclip` or `xsel` on Linux. Over SSH, or when these programs are missing, it asks the terminal to copy (OSC 52). The terminal has to support and allow it, and tmux also needs `set -g set-clipboard on`.
 

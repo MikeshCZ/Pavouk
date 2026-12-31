@@ -469,3 +469,57 @@ fn switches_language() {
     t.key(KeyCode::Left, KeyModifiers::NONE);
     assert!(t.screen().contains("Nastavení"));
 }
+
+#[test]
+fn asks_before_closing_more_tabs() {
+    let start = |name| {
+        let mut t = Tester::with_page(name, "<title>A</title><p>text</p>");
+        t.press("Oabout:help\n");
+        t
+    };
+    let mut t = start("quit");
+    // Odpověď Ne je vybraná předem, Esc a písmeno `n` znamenají totéž.
+    for keys in ["q\n", ":q\n\n", "q\x1b", "qn", "q\t\t\n"] {
+        t.press(&keys[..keys.len() - 1]);
+        let screen = t.screen();
+        assert!(screen.contains("Je otevřeno více panelů (2).") && screen.contains("Má se Pavouk ukončit?"), "{screen}");
+        assert!(screen.contains(" Ano    Ne "), "{screen}");
+        t.press(&keys[keys.len() - 1..]);
+        assert!(!t.app.quit && !t.screen().contains("Ukončit"), "{keys:?}");
+    }
+    // Ostatní klávesy nic nedělají, ani na stránce pod dotazem.
+    t.press("qxqj");
+    t.ctrl('a');
+    assert!(!t.app.quit && t.app.tabs.len() == 2 && t.screen().contains("Ukončit"));
+    t.press("a");
+    assert!(t.app.quit);
+
+    for (name, keys) in [("quit-enter", "q\t\n"), ("quit-command", ":q\nA")] {
+        let mut t = start(name);
+        t.press(keys);
+        assert!(t.app.quit, "{keys:?}");
+    }
+    // Ctrl+C se neptá, ani když je dotaz na obrazovce.
+    for keys in ["", "q"] {
+        let mut t = start("quit-ctrl");
+        t.press(keys);
+        t.ctrl('c');
+        assert!(t.app.quit);
+    }
+    // S jediným panelem není na co se ptát.
+    let mut t = start("quit-single");
+    t.press("xq");
+    assert!(t.app.quit);
+}
+
+#[test]
+fn quit_question_fits_small_window() {
+    let mut t = Tester::with_page("quit-small", "<title>A</title><p>text</p>");
+    t.press("Oabout:help\nq");
+    for (width, height) in [(12, 4), (20, 5), (30, 6), (40, 8)] {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|f| t.app.draw(f)).unwrap();
+        let screen: String = terminal.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+        assert!(screen.contains(" Ano ") && screen.contains("Má se"), "{width}x{height}: {screen}");
+    }
+}

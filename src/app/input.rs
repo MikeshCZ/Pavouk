@@ -38,6 +38,8 @@ pub(super) enum Mode {
     Hints { typed: String, new_tab: bool },
     Select { field: usize, index: usize },
     Settings { index: usize },
+    /// Dotaz, jestli opravdu skončit. `yes` je právě vybraná odpověď.
+    Quit { yes: bool },
 }
 
 impl Prompt {
@@ -88,6 +90,10 @@ impl App {
             Mode::Settings { index } => {
                 let index = *index;
                 self.key_settings(key, index);
+            }
+            Mode::Quit { yes } => {
+                let yes = *yes;
+                self.key_quit(key, yes);
             }
             Mode::Select { field, index } => {
                 let field = *field;
@@ -142,7 +148,7 @@ impl App {
         let page = view.step();
         match action {
             Action::Help => self.navigate(about("help"), Nav::Push),
-            Action::Quit => self.quit = true,
+            Action::Quit => self.ask_to_quit(),
 
             Action::LineDown => view.scroll_by(1),
             Action::LineUp => view.scroll_by(-1),
@@ -228,6 +234,29 @@ impl App {
                 self.unconfirmed = Some(action);
                 self.message = Some(t().messages.confirm_clear_cookies.into());
             }
+        }
+    }
+
+    /// Skončí, ale více otevřených panelů nezavře bez dotazu.
+    fn ask_to_quit(&mut self) {
+        if self.tabs.len() > 1 {
+            self.mode = Mode::Quit { yes: false };
+        } else {
+            self.quit = true;
+        }
+    }
+
+    fn key_quit(&mut self, key: KeyEvent, yes: bool) {
+        // Odpověď jde vybrat i prvním písmenem.
+        let starts = |answer: &str, c: char| answer.to_lowercase().starts_with(c.to_ascii_lowercase());
+        let plain = !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        match key.code {
+            KeyCode::Left | KeyCode::Right | KeyCode::Tab | KeyCode::BackTab => self.mode = Mode::Quit { yes: !yes },
+            KeyCode::Enter if yes => self.quit = true,
+            KeyCode::Char(c) if plain && starts(t().quit.yes, c) => self.quit = true,
+            KeyCode::Enter | KeyCode::Esc => self.mode = Mode::Normal,
+            KeyCode::Char(c) if plain && starts(t().quit.no, c) => self.mode = Mode::Normal,
+            _ => {}
         }
     }
 
@@ -353,7 +382,7 @@ impl App {
 
     fn confirm(&mut self, kind: PromptKind, text: String) {
         match kind {
-            PromptKind::Command if text.trim() == "q" => self.quit = true,
+            PromptKind::Command if text.trim() == "q" => self.ask_to_quit(),
             PromptKind::Address | PromptKind::Command => {
                 if let Some(url) = net::parse_input(&text) {
                     self.navigate(Request::get(url), Nav::Push);

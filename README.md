@@ -191,7 +191,8 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vyc
 | `zw` | přepnout šířku textu |
 | `S` | nastavení |
 | `C` `C` | smazat všechny uložené cookies (druhý stisk potvrzuje) |
-| `q`, `:q`, `Ctrl+C` | konec |
+| `q`, `:q` | konec, při více otevřených panelech až po potvrzení |
+| `Ctrl+C` | konec bez dotazu |
 
 Kopírování přes `yy` používá na macOS `pbcopy`, na Linuxu `wl-copy`, `xclip` nebo `xsel`. Přes SSH, nebo když tyto programy chybí, o zkopírování požádá terminál (OSC 52). Ten to musí umět a mít povolené, v tmuxu je navíc potřeba `set -g set-clipboard on`.
 

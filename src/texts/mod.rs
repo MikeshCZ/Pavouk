@@ -81,6 +81,7 @@ pub struct Texts {
     pub screen: Screen,
     pub messages: Messages,
     pub settings: Settings,
+    pub quit: Quit,
     pub help: Help,
     pub pages: Pages,
     pub license: License,
@@ -106,6 +107,8 @@ pub struct Cli {
 
 /// Popisky kolem stránky a v oknech nad ní.
 pub struct Screen {
+    /// Název lišty s panely.
+    pub tabs: Text,
     pub audio: Text,
     pub audio_loading: Text,
     pub video: Text,
@@ -215,6 +218,17 @@ pub struct Settings {
 pub struct Choices<const N: usize> {
     pub label: Text,
     pub values: [Text; N],
+}
+
+/// Dotaz před ukončením s více panely. Odpovědi musí začínat různými písmeny, dají se jimi vybrat.
+pub struct Quit {
+    pub title: Text,
+    /// Doplní se počet panelů.
+    pub tabs: Fill,
+    pub question: Text,
+    pub yes: Text,
+    pub no: Text,
+    pub keys: Text,
 }
 
 pub struct Help {
@@ -368,6 +382,7 @@ mod tests {
             assert!(keys(texts) == keys(&cs::TEXTS), "{code}");
             assert_eq!(tags(texts), tags(&cs::TEXTS), "{code}");
             assert!(texts.pages.readme.contains(texts.pages.readme_gallery), "{code}");
+            assert_ne!(texts.quit.yes.chars().next(), texts.quit.no.chars().next(), "{code}");
         }
         assert_eq!(cs::TEXTS.settings.language.values.len(), LANGUAGES.len() + 1);
     }

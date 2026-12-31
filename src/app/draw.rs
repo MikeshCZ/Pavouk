@@ -56,7 +56,7 @@ impl App {
         }
         if bar == 3 {
             (&block).render(tabs, frame.buffer_mut());
-            draw_label(frame.buffer_mut(), tabs.x + 2, tabs.y, "Panely", Style::new().add_modifier(Modifier::BOLD), TOP);
+            draw_label(frame.buffer_mut(), tabs.x + 2, tabs.y, t().screen.tabs, Style::new().add_modifier(Modifier::BOLD), TOP);
         }
         block.render(outline, frame.buffer_mut());
         self.draw_page(frame.buffer_mut());
@@ -77,6 +77,9 @@ impl App {
         }
         if let Mode::Settings { index } = self.mode {
             self.draw_settings(frame.buffer_mut(), index);
+        }
+        if let Mode::Quit { yes } = self.mode {
+            self.draw_quit(frame.buffer_mut(), yes);
         }
         if let Some(Playback { kind, window: Some(window), .. }) = self.playback {
             self.draw_window(frame.buffer_mut(), window.area, kind);
@@ -320,6 +323,34 @@ impl App {
             let style = if i == index { Style::new().add_modifier(Modifier::REVERSED) } else { Style::default() };
             buf.set_style(line, style);
             buf.set_stringn(line.x + 1, line.y, label, line.width.saturating_sub(1) as usize, style);
+        }
+    }
+
+    /// Dotaz, jestli skončit s více otevřenými panely.
+    fn draw_quit(&self, buf: &mut Buffer, yes: bool) {
+        let texts = &t().quit;
+        let tabs = (texts.tabs)(&self.tabs.len());
+        // Vychází z celého terminálu, ať se odpovědi vejdou i do nízkého okna, kde na stránku zbývá jediný řádek.
+        let full = buf.area;
+        let widest = [tabs.width(), texts.question.width(), texts.keys.width() + 2].into_iter().max().unwrap_or(0);
+        let (w, h) = ((widest as u16 + 6).min(full.width), 6.min(full.height));
+        let area = Rect::new(full.x + (full.width - w) / 2, full.y + (full.height - h) / 2, w, h);
+        self.draw_box(buf, area, texts.title, texts.keys);
+        let inner = area.inner(Margin::new(2, 1));
+        let room = inner.width as usize;
+        let mut lines = vec![tabs.as_str(), texts.question, ""];
+        // Kde není místo, stačí samotná otázka.
+        if inner.height < 4 {
+            lines = vec![texts.question];
+        }
+        for (y, line) in (inner.y..).zip(lines) {
+            buf.set_stringn(inner.x, y, shorten(line, room), room, Style::default());
+        }
+        let mut x = inner.x;
+        for (answer, selected) in [(texts.yes, yes), (texts.no, !yes)] {
+            let style = if selected { Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD) } else { Style::default() };
+            let room = inner.right().saturating_sub(x) as usize;
+            x = buf.set_stringn(x, inner.bottom() - 1, format!(" {answer} "), room, style).0 + 2;
         }
     }
 
