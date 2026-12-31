@@ -374,32 +374,42 @@ impl App {
         }
     }
 
-    fn draw_outline(&self, buf: &mut Buffer, outline: &Outline) {
-        let texts = &t().outline;
+    /// Okno osnovy a pořadí prvního nadpisu, který je v něm vidět. Podle toho se kreslí i hledá místo kliknutí.
+    pub(super) fn outline_window(&self, outline: &Outline) -> (Rect, usize) {
+        let labels = self.outline_labels();
+        // Velikost okna se při hledání nemění.
+        let widest = labels.iter().map(|l| l.width()).max().unwrap_or(0).max(t().outline.keys.width() + 2);
+        let w = widest.saturating_add(4).min(self.area.width as usize) as u16;
+        let h = labels.len().saturating_add(2).min(self.area.height as usize) as u16;
+        let area = Rect::new(self.area.x + (self.area.width - w) / 2, self.area.y + (self.area.height - h) / 2, w, h);
+        // Vybraný nadpis se drží uprostřed, ať je vidět, co je před ním i za ním.
+        let rows = h.saturating_sub(2) as usize;
+        let first = outline.selected.saturating_sub(rows / 2).min(outline.shown.len().saturating_sub(rows));
+        (area, first)
+    }
+
+    /// Nadpisy odsazené podle úrovní, které na stránce jsou.
+    fn outline_labels(&self) -> Vec<String> {
         let headings = &self.tabs.view().layout.headings;
-        // Odsazuje se jen podle úrovní, které na stránce jsou.
         let mut levels: Vec<u8> = headings.iter().map(|h| h.level).collect();
         levels.sort_unstable();
         levels.dedup();
-        let label = |i: usize| {
-            let depth = levels.iter().position(|l| *l == headings[i].level).unwrap_or(0);
-            format!("{}{}", "  ".repeat(depth), headings[i].text)
-        };
-        // Velikost okna se při hledání nemění.
-        let widest = (0..headings.len()).map(|i| label(i).width()).max().unwrap_or(0).max(texts.keys.width() + 2);
-        let w = widest.saturating_add(4).min(self.area.width as usize) as u16;
-        let h = headings.len().saturating_add(2).min(self.area.height as usize) as u16;
-        let area = Rect::new(self.area.x + (self.area.width - w) / 2, self.area.y + (self.area.height - h) / 2, w, h);
+        let depth = |level| levels.iter().position(|l| *l == level).unwrap_or(0);
+        headings.iter().map(|h| format!("{}{}", "  ".repeat(depth(h.level)), h.text)).collect()
+    }
+
+    fn draw_outline(&self, buf: &mut Buffer, outline: &Outline) {
+        let texts = &t().outline;
+        let labels = self.outline_labels();
+        let (area, first) = self.outline_window(outline);
         self.draw_box(buf, area, texts.title, if outline.searching { texts.search_keys } else { texts.keys });
         let inner = area.inner(Margin::new(1, 1));
         let (rows, room) = (inner.height as usize, inner.width.saturating_sub(2) as usize);
         if outline.shown.is_empty() && rows > 0 {
             buf.set_stringn(inner.x + 1, inner.y, shorten(texts.nothing, room), room, Style::new().fg(Color::DarkGray));
         }
-        // Vybraný nadpis se drží uprostřed, ať je vidět, co je před ním i za ním.
-        let first = outline.selected.saturating_sub(rows / 2).min(outline.shown.len().saturating_sub(rows));
         for (y, (n, &i)) in (inner.y..).zip(outline.shown.iter().enumerate().skip(first).take(rows)) {
-            buf.set_stringn(inner.x + 1, y, shorten(&label(i), room), room, Style::default());
+            buf.set_stringn(inner.x + 1, y, shorten(&labels[i], room), room, Style::default());
             if n == outline.selected {
                 buf.set_style(Rect::new(inner.x, y, inner.width, 1), Style::new().add_modifier(Modifier::REVERSED));
             }

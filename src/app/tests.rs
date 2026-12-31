@@ -949,3 +949,45 @@ fn other_runs_keep_saved_tabs() {
     t.app.open_first(None);
     assert!(t.message().starts_with("Panely z minula nejdou obnovit: ") && t.title() == "Pavouk", "{}", t.message());
 }
+
+#[test]
+fn outline_takes_mouse() {
+    let mut t = chapters("outline-mouse");
+    let send = |t: &mut Tester, kind, column, row| t.app.event(Event::Mouse(MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE }));
+    let click = |t: &mut Tester, text: &str| {
+        let screen = t.screen();
+        let place = |(row, line): (usize, &str)| Some((line[..line.find(text)?].chars().count() as u16, row as u16));
+        let (column, row) = screen.lines().enumerate().find_map(place).unwrap_or_else(|| panic!("{text}: {screen}"));
+        send(t, MouseEventKind::Down(MouseButton::Left), column, row);
+    };
+    let line = |t: &Tester, heading: usize| t.view().layout.headings[heading].line;
+    t.press("go");
+    click(&mut t, "Skákavka");
+    assert_eq!((outline(&t), t.scroll()), (None, line(&t, 2)));
+    // Rámeček ani místo vedle okna nic nevybere a stránka pod oknem se neposouvá.
+    t.press("go");
+    let scroll = t.scroll();
+    click(&mut t, "Osnova");
+    send(&mut t, MouseEventKind::Down(MouseButton::Left), 1, 1);
+    send(&mut t, MouseEventKind::ScrollDown, 1, 1);
+    assert_eq!((outline(&t).unwrap().0.as_deref(), t.scroll()), (Some("Příklady"), scroll));
+    send(&mut t, MouseEventKind::ScrollUp, 1, 1);
+    assert_eq!(outline(&t).unwrap().0.as_deref(), Some("Skákavka"));
+    // Při hledání se kliká do zúženého seznamu, prázdné místo pod ním nic nedělá.
+    t.press("/kr");
+    let bottom = t.screen().lines().position(|l| l.contains("celá osnova")).unwrap() as u16;
+    send(&mut t, MouseEventKind::Down(MouseButton::Left), 40, bottom - 1);
+    assert!(outline(&t).is_some());
+    click(&mut t, "Křečík");
+    assert_eq!((outline(&t), t.scroll()), (None, line(&t, 4)));
+
+    // Dlouhá osnova je posunutá tak, aby byl vybraný nadpis uprostřed.
+    let headings: String = (0..60).map(|n| format!("<h2>Kapitola {n}.</h2><p>{}</p>", "x<br>".repeat(30))).collect();
+    let mut t = Tester::with_page("outline-mouse-long", &format!("<title>A</title>{headings}"));
+    t.press("go");
+    for _ in 0..30 {
+        send(&mut t, MouseEventKind::ScrollDown, 40, 10);
+    }
+    click(&mut t, "Kapitola 33.");
+    assert_eq!(t.scroll(), line(&t, 33));
+}

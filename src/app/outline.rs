@@ -1,6 +1,7 @@
 //! Osnova stránky: seznam nadpisů, hledání v něm a skok na vybraný.
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::Margin;
 
 use super::App;
 use super::input::{Mode, PromptKind};
@@ -95,6 +96,26 @@ impl App {
         match &mut self.mode {
             Mode::Outline { index } => *index = to,
             Mode::Prompt(p) => p.kind = PromptKind::Heading(to),
+            _ => {}
+        }
+    }
+
+    /// Kliknutí na nadpis na něj rovnou skočí, kolečko posouvá výběr. Funguje i při hledání.
+    pub(super) fn mouse_in_outline(&mut self, outline: &Outline, mouse: MouseEvent) {
+        match mouse.kind {
+            MouseEventKind::ScrollDown => self.move_in_outline(KeyCode::Down),
+            MouseEventKind::ScrollUp => self.move_in_outline(KeyCode::Up),
+            MouseEventKind::Down(MouseButton::Left) => {
+                let (area, first) = self.outline_window(outline);
+                let inner = area.inner(Margin::new(1, 1));
+                if !inner.contains((mouse.column, mouse.row).into()) {
+                    return;
+                }
+                if let Some(&heading) = outline.shown.get(first + (mouse.row - inner.y) as usize) {
+                    self.mode = Mode::Normal;
+                    self.go_to_heading(heading, "");
+                }
+            }
             _ => {}
         }
     }

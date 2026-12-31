@@ -152,7 +152,7 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vyc
 | `d` / `u`, `Ctrl+D` / `Ctrl+U` | posun po půlstránkách |
 | `gg` / `G`, `Home` / `End` | začátek / konec stránky |
 | `m` | přeskočit na hlavní obsah |
-| `go` | osnova stránky: vybrat nadpis a skočit na něj, `/` v ní hledá |
+| `go` | osnova stránky: vybrat nadpis klávesami nebo kliknutím a skočit na něj, `/` v ní hledá |
 | `zr` | režim čtení: jen článek bez okolí stránky, zůstává zapnutý i pro další stránky |
 | `/`, pak `n` / `N` | hledat na stránce bez ohledu na velikost písmen a diakritiku, další / předchozí výskyt |
 

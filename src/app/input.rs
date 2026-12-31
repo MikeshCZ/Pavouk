@@ -465,6 +465,9 @@ impl App {
             }
             self.mode = Mode::Normal;
         }
+        if let Some(outline) = self.outline() {
+            return self.mouse_in_outline(&outline, mouse);
+        }
         if !matches!(self.mode, Mode::Normal) {
             return;
         }

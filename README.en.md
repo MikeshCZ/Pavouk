@@ -154,7 +154,7 @@ The same overview is shown in the program with `?` or `F1`. The shortcuts are ba
 | `d` / `u`, `Ctrl+D` / `Ctrl+U` | scroll by half pages |
 | `gg` / `G`, `Home` / `End` | top / bottom of the page |
 | `m` | skip to the main content |
-| `go` | page outline: pick a heading and jump to it, `/` searches in it |
+| `go` | page outline: pick a heading with the keys or a click and jump to it, `/` searches in it |
 | `zr` | reader mode: only the article without the rest of the page, stays on for other pages |
 | `/`, then `n` / `N` | search the page regardless of case and accents, next / previous match |
 
