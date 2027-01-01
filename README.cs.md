@@ -64,7 +64,7 @@ Kliknutím se obrázek zvětší.
 | --- | --- |
 | Linux | podporovaný |
 | macOS | podporovaný |
-| Windows (x86_64) | podporovaný, nejlépe ve [Windows Terminalu](https://aka.ms/terminal) |
+| Windows | podporovaný, nejlépe ve [Windows Terminalu](https://aka.ms/terminal) |
 
 ## Instalace
 
@@ -83,7 +83,7 @@ Novou verzi nainstaluješ přes `brew update` a `brew upgrade pavouk`. Na Linuxu
 
 ### Hotový program
 
-Archivy pro Linux a macOS (x86_64 i ARM) a pro Windows (x86_64) jsou ve [vydáních na GitHubu](https://github.com/MikeshCZ/Pavouk/releases). Rozbal je a soubor `pavouk` přesuň do složky, která je v `PATH`, například `~/.local/bin`. Na Linuxu je potřeba OpenSSL 3 a glibc 2.35 nebo novější.
+Archivy pro Linux, macOS a Windows (x86_64 i ARM) jsou ve [vydáních na GitHubu](https://github.com/MikeshCZ/Pavouk/releases). Rozbal je a soubor `pavouk` přesuň do složky, která je v `PATH`, například `~/.local/bin`. Na Linuxu je potřeba OpenSSL 3 a glibc 2.35 nebo novější.
 
 Program není podepsaný certifikátem Apple. Když ho macOS odmítne spustit, povol ho příkazem:
 

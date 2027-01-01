@@ -26,6 +26,7 @@ jobs:
           - { name: macos-arm64, os: macos-15, target: aarch64-apple-darwin }
           - { name: macos-x86_64, os: macos-15-intel, target: x86_64-apple-darwin }
           - { name: windows-x86_64, os: windows-2022, target: x86_64-pc-windows-msvc }
+          - { name: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc }
     defaults:
       run:
         # Na Windows by se jinak použil PowerShell.
@@ -35,6 +36,7 @@ jobs:
       NAME: ${{ matrix.name }}
       # Běhové knihovny Visual C++ se přibalí do programu, aby je uživatel nemusel instalovat. Jiných systémů se to netýká.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v7
 

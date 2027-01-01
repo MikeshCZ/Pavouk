@@ -66,7 +66,7 @@ Click an image to enlarge it.
 | --- | --- |
 | Linux | supported |
 | macOS | supported |
-| Windows (x86_64) | supported, best in [Windows Terminal](https://aka.ms/terminal) |
+| Windows | supported, best in [Windows Terminal](https://aka.ms/terminal) |
 
 ## Installation
 
@@ -85,7 +85,7 @@ To install a new version, run `brew update` and `brew upgrade pavouk`. Linux nee
 
 ### Prebuilt program
 
-Archives for Linux and macOS (both x86_64 and ARM) and for Windows (x86_64) are in the [releases on GitHub](https://github.com/MikeshCZ/Pavouk/releases). Unpack one and move the `pavouk` file to a folder in your `PATH`, such as `~/.local/bin`. Linux needs OpenSSL 3 and glibc 2.35 or newer.
+Archives for Linux, macOS and Windows (both x86_64 and ARM) are in the [releases on GitHub](https://github.com/MikeshCZ/Pavouk/releases). Unpack one and move the `pavouk` file to a folder in your `PATH`, such as `~/.local/bin`. Linux needs OpenSSL 3 and glibc 2.35 or newer.
 
 The program is not signed with an Apple certificate. If macOS refuses to run it, allow it with:
 
