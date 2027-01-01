@@ -1,11 +1,11 @@
 //! Stránky, které skládá sám Pavouk: domovská, nápověda, README, licence, chyby a upozornění.
 
-use pulldown_cmark::{Options, Parser};
 use url::Url;
 
 use crate::bookmarks::Bookmarks;
 use crate::history::History;
 use crate::keys::{self, Action};
+use crate::markdown;
 use crate::net::{Request, Response};
 use crate::page::Page;
 use crate::texts::t;
@@ -83,9 +83,7 @@ fn readme() -> String {
         .replace("assets/logo-8bit-napis.png", "about:napis")
         .replace("](LICENSE)", "](about:license)")
         .replace("](README", concat!("](", env!("CARGO_PKG_REPOSITORY"), "/blob/main/README"));
-    let mut html = String::from("<title>README</title>");
-    pulldown_cmark::html::push_html(&mut html, Parser::new_ext(&text, Options::ENABLE_TABLES));
-    html
+    format!("<title>README</title>{}", markdown::convert(&text).0)
 }
 
 pub fn internal_page(url: Url, bookmarks: &Bookmarks, history: &History) -> Option<Page> {
@@ -130,10 +128,15 @@ pub fn about(name: &str) -> Request {
     Request::get(Url::parse(&format!("about:{name}")).expect("platná vnitřní adresa"))
 }
 
+/// Jméno souboru z konce adresy, prázdné u složky.
+pub fn file_name(url: &Url) -> String {
+    let name = url.path_segments().and_then(|mut s| s.next_back()).unwrap_or("");
+    percent_encoding::percent_decode_str(name).decode_utf8_lossy().into_owned()
+}
+
 /// Samotný obrázek se zobrazí jako stránka, která ho obsahuje.
 pub fn image_page(url: &Url) -> String {
-    let name = url.path_segments().and_then(|mut s| s.next_back()).unwrap_or("");
-    let name = percent_encoding::percent_decode_str(name).decode_utf8_lossy();
+    let name = file_name(url);
     let name = escape(if name.is_empty() { t().pages.image } else { &name });
     // Jako odkaz jde obrázek vybrat a stáhnout.
     let url = escape(url.as_str());
@@ -238,7 +241,7 @@ mod tests {
             let html = readme();
             assert!(html.contains("about:napis") && !html.contains("assets/"));
             assert!(!html.contains("src=\"http"), "vnitřní stránka nemá nic stahovat");
-            assert!(!html.contains("assets/screen") && html.matches("<h2>").count() >= 7);
+            assert!(!html.contains("assets/screen") && html.matches("<h2 ").count() >= 7);
         });
     }
 

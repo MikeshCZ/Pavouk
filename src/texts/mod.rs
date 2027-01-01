@@ -387,6 +387,12 @@ pub struct Content {
     pub redirect: Fill,
     pub video: Text,
     pub audio: Text,
+    /// Nadpisy zvýrazněných upozornění v markdownu.
+    pub alert_note: Text,
+    pub alert_tip: Text,
+    pub alert_important: Text,
+    pub alert_warning: Text,
+    pub alert_caution: Text,
     pub field_without_form: Text,
     pub form_not_found: Text,
     pub invalid_form_address: Text,

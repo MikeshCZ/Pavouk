@@ -8,6 +8,7 @@ mod history;
 mod images;
 mod js;
 mod keys;
+mod markdown;
 mod net;
 mod page;
 mod pages;

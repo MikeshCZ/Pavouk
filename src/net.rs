@@ -11,6 +11,7 @@ use ureq::ResponseExt;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use url::Url;
 
+use crate::markdown;
 use crate::pages::{binary_notice, escape, image_page};
 use crate::texts::t;
 
@@ -278,6 +279,13 @@ pub fn has_pdf_extension(url: &Url) -> bool {
     url.path().to_ascii_lowercase().ends_with(".pdf")
 }
 
+/// Servery markdown často posílají jako prostý text. Stránka v HTML o takovém souboru, třeba na GitHubu, markdown není.
+fn is_markdown(mime: &str, url: &Url) -> bool {
+    let path = url.path().to_ascii_lowercase();
+    let extension = path.ends_with(".md") || path.ends_with(".markdown");
+    matches!(mime, "text/markdown" | "text/x-markdown") || mime == "text/plain" && extension
+}
+
 fn is_textual(mime: &str) -> bool {
     is_html(mime)
         || mime.starts_with("text/")
@@ -288,8 +296,11 @@ fn is_textual(mime: &str) -> bool {
 
 fn to_html(body: &[u8], content_type: &str, url: &Url) -> String {
     let text = decode(body, content_type, url);
-    if is_html(&mime_of(content_type)) {
+    let mime = mime_of(content_type);
+    if is_html(&mime) {
         text
+    } else if is_markdown(&mime, url) {
+        markdown::page(&text, url)
     } else {
         // Parser zahodí první nový řádek v <pre>, proto ho přidáváme navíc.
         format!("<pre>\n{}</pre>", escape(&text))
@@ -493,6 +504,17 @@ mod tests {
         assert!(!check("application/octet-stream", "https://a.com/a.zip"));
         assert!(!check("text/html", "https://a.com/Soubor:a.pdf"));
         assert!(has_pdf_extension(&Url::parse("file:///tmp/A.PDF").unwrap()));
+    }
+
+    #[test]
+    fn recognizes_markdown() {
+        let check = |mime, url| is_markdown(mime, &Url::parse(url).unwrap());
+        assert!(check("text/markdown", "https://a.com/dokument"));
+        assert!(check("text/plain", "https://a.com/README.MD?x=1#y") && check("text/plain", "file:///tmp/a.markdown"));
+        assert!(!check("text/plain", "https://a.com/a.txt") && !check("text/plain", "https://a.com/?f=a.md"));
+        assert!(!check("text/html", "https://github.com/a/b/blob/main/README.md"));
+        let html = to_html(b"# A", "text/plain; charset=utf-8", &Url::parse("https://a.com/a.md").unwrap());
+        assert_eq!(html, "<title>A</title><h1 id=\"a\">A</h1>\n");
     }
 
     /// Na každé další spojení odpoví další z odpovědí. Vrací první řádek a tělo přijatých požadavků.
