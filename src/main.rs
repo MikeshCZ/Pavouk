@@ -5,6 +5,7 @@ mod cookies;
 mod download;
 mod drawing;
 mod engines;
+mod feed;
 mod history;
 mod images;
 mod js;

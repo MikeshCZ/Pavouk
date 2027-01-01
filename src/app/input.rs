@@ -10,6 +10,7 @@ use super::engines::Part;
 use super::tabs::Nav;
 use super::suggest::Suggest;
 use super::view::Found;
+use crate::feed::Link;
 use crate::keys::{self, Action};
 use crate::net::{self, Request};
 use crate::page::Kind;
@@ -57,6 +58,8 @@ pub(super) enum Mode {
     Settings { index: usize },
     /// Okno s vyhledávači, otevírá se z nastavení.
     Engines { index: usize },
+    /// Výběr kanálu, když jich stránka nabízí víc.
+    Feeds { index: usize, links: Vec<Link> },
     /// Osnova stránky s vybraným nadpisem. Když se v ní hledá, nahradí ji `PromptKind::Heading`.
     Outline { index: usize },
     /// `yes` je právě vybraná odpověď.
@@ -155,6 +158,7 @@ impl App {
                 let index = *index;
                 self.key_engines(key, index);
             }
+            Mode::Feeds { .. } => self.key_feeds(key),
             Mode::Outline { .. } => self.key_outline(key),
             Mode::Ask { question, yes } => {
                 let (question, yes) = (*question, *yes);
@@ -266,6 +270,7 @@ impl App {
                 self.navigate(request, Nav::Replace);
             }
             Action::JavaScript => self.load_with_js(),
+            Action::Feed => self.open_feed(),
             Action::CopyAddress => self.copy_address(),
             Action::OpenExternal => self.open_external(),
             Action::Download => self.download(),
@@ -526,7 +531,7 @@ impl App {
     /// Myš v nabídce nad stránkou: kliknutí znamená totéž co výběr a Enter, kolečko posouvá výběr.
     fn mouse_in_window(&mut self, mouse: MouseEvent) {
         let press = |app: &mut Self, code| app.key(KeyEvent::from(code));
-        let menu = matches!(self.mode, Mode::Settings { .. } | Mode::Engines { .. } | Mode::Select { .. });
+        let menu = matches!(self.mode, Mode::Settings { .. } | Mode::Engines { .. } | Mode::Feeds { .. } | Mode::Select { .. });
         let at = Position::new(mouse.column, mouse.row);
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {}
@@ -551,6 +556,13 @@ impl App {
                 let (area, rows, first) = self.engines_window(index);
                 if let Some(index) = row(area, rows, first) {
                     self.mode = Mode::Engines { index };
+                    press(self, KeyCode::Enter);
+                }
+            }
+            Mode::Feeds { index, ref links } => {
+                let (area, rows, first) = self.feeds_window(index, links.len());
+                if let (Some(to), Mode::Feeds { index, .. }) = (row(area, rows, first), &mut self.mode) {
+                    *index = to;
                     press(self, KeyCode::Enter);
                 }
             }

@@ -14,6 +14,7 @@ use super::input::{Mode, PromptKind, Question};
 use super::outline::Outline;
 use super::suggest::short_address;
 use super::tabs::Tab;
+use crate::feed::{self, Link};
 use crate::history::Keep;
 use crate::images::Show;
 use crate::page::{Kind, clean};
@@ -106,6 +107,9 @@ impl App {
         }
         if let Some(index) = self.engines_index() {
             self.draw_engines(frame.buffer_mut(), index);
+        }
+        if let Mode::Feeds { index, links } = &self.mode {
+            self.draw_feeds(frame.buffer_mut(), *index, links);
         }
         if let Some(outline) = self.outline() {
             self.draw_outline(frame.buffer_mut(), &outline);
@@ -249,11 +253,12 @@ impl App {
     fn draw_header(&self, buf: &mut Buffer, area: Rect) {
         let page = &self.tabs.view().page;
         let star = if self.bookmarks.contains(page.url.as_str()) { "★ " } else { "" };
+        let feed = if feed::is_feed(page) { feed::ICON } else { "" };
         let js = if page.request.js { "[JS] " } else { "" };
         let reading = if self.tabs.view().article.is_some() { format!("{} ", t().screen.reading) } else { String::new() };
         let title = if page.title.is_empty() { t().screen.untitled } else { &page.title };
         let bold = Style::new().add_modifier(Modifier::BOLD);
-        let title = shorten(&format!("{reading}{js}{star}{title}"), (area.width as usize * 3 / 5).saturating_sub(4));
+        let title = shorten(&format!("{reading}{js}{feed}{star}{title}"), (area.width as usize * 3 / 5).saturating_sub(4));
         let x = draw_label(buf, area.x + 2, area.y, &title, bold, TOP);
         // Adresa končí dva sloupce před rohem a od názvu ji dělí aspoň kousek čáry.
         let room = area.right().saturating_sub(x + 5) as usize;
@@ -572,6 +577,30 @@ impl App {
         }
         if let Some(selected) = engines.list().get(index).filter(|_| inner.height > rows) {
             buf.set_stringn(inner.x + 1, inner.bottom() - 1, shorten(&self.engine_hint(selected), room), room, dim);
+        }
+    }
+
+    pub(super) fn feeds_window(&self, index: usize, count: usize) -> (Rect, u16, usize) {
+        self.menu_window(count.min(1000) as u16, 70, index)
+    }
+
+    /// Kanály stránky, pod seznamem adresa toho vybraného.
+    fn draw_feeds(&self, buf: &mut Buffer, index: usize, links: &[Link]) {
+        let (area, rows, first) = self.feeds_window(index, links.len());
+        self.draw_box(buf, area, t().feeds.title, t().feeds.keys);
+        let inner = area.inner(Margin::new(1, 1));
+        let room = inner.width.saturating_sub(2) as usize;
+        for (y, (i, link)) in (inner.y..).zip(links.iter().enumerate().skip(first).take(rows as usize)) {
+            // Adresy kanálů jednoho webu se liší až na konci.
+            let title = if link.title.is_empty() { shorten_start(link.url.as_str(), room) } else { shorten(&link.title, room) };
+            buf.set_stringn(inner.x + 1, y, title, room, Style::default());
+            if i == index {
+                buf.set_style(Rect::new(inner.x, y, inner.width, 1), Style::new().fg(Color::Reset).add_modifier(Modifier::REVERSED));
+            }
+        }
+        if let Some(link) = links.get(index).filter(|_| inner.height > rows) {
+            let style = Style::new().fg(Color::DarkGray);
+            buf.set_stringn(inner.x + 1, inner.bottom() - 1, shorten_start(link.url.as_str(), room), room, style);
         }
     }
 

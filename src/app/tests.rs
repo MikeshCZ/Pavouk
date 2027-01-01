@@ -1389,3 +1389,69 @@ fn draws_embedded_and_linked_svg() {
     let page = crate::net::fetch(&t.app.agent, &Request::get(address.clone()), false, &AtomicBool::new(false)).unwrap();
     assert_eq!(page.html, crate::pages::image_page(&address));
 }
+
+#[test]
+fn opens_feed_of_page() {
+    let feed = |title: &str| format!("<rss><channel><title>{title}</title><item><title>Článek</title><link>a.html</link></item></channel></rss>");
+    let link = |href: &str, title: &str| format!("<link rel=alternate type='application/rss+xml' href='{href}' title='{title}'>");
+    let mut t = Tester::with_page("feed", &format!("<title>A</title>{}", link("prvni.xml", "")));
+    t.write("prvni.xml", &feed("První"));
+    t.press("gf");
+    t.wait();
+    assert_eq!(t.title(), "První");
+    assert!(t.screen().starts_with("╭─┐\u{f09e} První┌"), "{}", t.screen());
+    // Záložka kanálu má ikonu taky.
+    t.press("bB");
+    assert!(t.screen().contains("• \u{f09e} První"), "{}", t.screen());
+    t.press("gh");
+    assert!(t.screen().contains("• \u{f09e} První"), "{}", t.screen());
+    t.press("HH");
+    assert_eq!(t.title(), "První");
+    // Kanál sám už žádný další nenabízí, z článku se dá vrátit.
+    t.press("gf");
+    assert_eq!(t.message(), "Stránka nenabízí žádný kanál RSS ani Atom");
+    t.press("\t\n");
+    t.wait();
+    assert_eq!(t.title(), "A");
+    assert!(!t.screen().contains('\u{f09e}'));
+
+    let html = format!("<title>A</title>{}{}{}", link("prvni.xml", "Články"), link("druhy.xml", ""), link("javascript:x", "Nic"));
+    let mut t = Tester::with_page("feeds", &html);
+    t.write("prvni.xml", &feed("První"));
+    t.write("druhy.xml", &feed("Druhý"));
+    t.press("gf");
+    let screen = t.screen();
+    for text in ["┐Kanály stránky┌", "│ Články", "/druhy.xml", "/prvni.xml", "Esc zavře└"] {
+        assert!(screen.contains(text), "{text}: {screen}");
+    }
+    assert!(!screen.contains("Nic"));
+    t.press("jjj\n");
+    t.wait();
+    assert_eq!(t.title(), "Druhý");
+    t.press("Hgf");
+    click(&mut t, "Články");
+    t.wait();
+    assert_eq!(t.title(), "První");
+    t.press("Hgf\x1bj");
+    assert!(matches!(t.app.mode, super::Mode::Normal) && !t.screen().contains("Kanály stránky"));
+    // Web nesmí kanálem otevřít místní soubor.
+    let url = Url::parse("https://a.cz/").unwrap();
+    let html = link("file:///etc/hosts", "Soubor");
+    t.app.show(Page::new(Request::get(url.clone()), Response { url, status: 200, html, pdf: None }), Nav::Push);
+    t.press("gf");
+    assert_eq!(t.message(), "Stránka nenabízí žádný kanál RSS ani Atom");
+}
+
+#[test]
+fn shortcut_hints_fit() {
+    for language in 1..Setting::Language.count() {
+        let mut t = Tester::with_page("prefix-texts", "");
+        crate::texts::choose(language);
+        for keys in ["g", "z", "y"] {
+            t.press(keys);
+            let screen = t.screen();
+            assert!(!screen.lines().last().unwrap().contains('…'), "{screen}");
+            t.press("\x1b");
+        }
+    }
+}

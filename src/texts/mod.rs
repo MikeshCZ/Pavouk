@@ -89,6 +89,7 @@ pub struct Texts {
     pub downloads: Downloads,
     pub settings: Settings,
     pub engines: Engines,
+    pub feeds: Feeds,
     pub outline: Outline,
     pub suggest: Suggest,
     pub history: History,
@@ -162,6 +163,7 @@ pub struct Messages {
     pub unknown_shortcut: Fill,
     pub no_main_content: Text,
     pub no_headings: Text,
+    pub no_feed: Text,
     pub no_link_on_screen: Text,
     pub select_field_first: Text,
     pub select_link_first: Text,
@@ -299,6 +301,15 @@ pub struct Engines {
 pub struct Choices<const N: usize> {
     pub label: Text,
     pub values: [Text; N],
+}
+
+/// Kanály RSS a Atom.
+pub struct Feeds {
+    /// Název okna s výběrem.
+    pub title: Text,
+    pub keys: Text,
+    /// Na stránce kanálu bez článků.
+    pub empty: Text,
 }
 
 /// Osnova stránky.

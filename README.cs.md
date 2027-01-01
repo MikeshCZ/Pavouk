@@ -44,6 +44,7 @@ Kliknutím se obrázek zvětší.
 - volba vyhledávače a zkratky pro hledání, třeba `w pavouk` na Wikipedii
 - osnova stránky pro rychlý skok na nadpis
 - naformátované soubory v markdownu, místní i z webu
+- kanály RSS a Atom jako seznam článků s náhledy, podcasty jdou rovnou přehrát
 - volitelné obnovení panelů po dalším spuštění
 - formuláře a trvalé cookies
 - obrázky PNG, JPEG, GIF, WebP a SVG, včetně kreseb vložených přímo do stránky, přes sixel, kitty nebo iTerm2 protokol, jinde složené ze znaků
@@ -178,6 +179,7 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vyc
 | `gh` | domovská stránka |
 | `r` | načíst znovu (výsledek formuláře až druhým stiskem) |
 | `J` | načíst stránku přes Firefox i s JavaScriptem |
+| `gf` | otevřít kanál RSS nebo Atom, který stránka nabízí |
 | `yy` | zkopírovat adresu stránky do schránky |
 | `gx` | otevřít odkaz, zvuk, video, PDF nebo celou stránku ve výchozí aplikaci |
 | `gd` | stáhnout vybraný odkaz, zvuk, video nebo PDF |
@@ -272,6 +274,12 @@ Ukládá se adresa, název a čas, u každé stránky, která se načte. Výjimk
 
 Od druhého napsaného znaku ukazuje adresní řádek nejvýš šest odpovídajících záložek a stránek z historie. Stačí kousky slov z názvu i adresy v libovolném pořadí a bez diakritiky. Nahoře jsou záložky a stránky otevírané často a nedávno. Návrh vybereš šipkami, klávesou `Tab` nebo kliknutím, a než ho potvrdíš, jde ještě upravit. Dokud žádný nevybereš, `Enter` otevře přesně to, co je napsané.
 
+### Kanály RSS a Atom
+
+Kanál se zobrazí jako seznam článků a v záhlaví i v záložkách má před názvem ikonu RSS. Ta se ukáže jen s písmem z [Nerd Fonts](https://www.nerdfonts.com), jinde je místo ní prázdný čtvereček nebo otazník. U každého je název s odkazem na web, náhled, datum, autor a krátký úryvek. Klávesy `go` otevřou osnovu s názvy všech článků. Zvuk a video, hlavně u podcastů, přehraje `Enter` na `[▶ audio]` nebo `[▶ video]`.
+
+Weby na svůj kanál často odkazují jen v hlavičce stránky, kde odkaz není vidět. Takový kanál otevřou klávesy `gf`, a když jich web nabízí víc, nechají z nich vybrat. Adresu kanálu jde zadat i přímo, stejně jako cestu k souboru. Kanál si můžeš uložit do záložek jako každou jinou stránku, nové články v něm ukáže `r`.
+
 ### Zvuk, video a PDF
 
 Po dobu přehrávání nebo čtení PDF převezme terminál `mpv` nebo `tdf` a platí jejich vlastní klávesy. Zpátky na stránku se vrátíš klávesou `q`.
@@ -330,6 +338,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/app/tabs.rs` | panely a jejich historie zpět a vpřed |
 | `src/app/navigate.rs` | načítání stránek, odkazy a formuláře |
 | `src/app/engines.rs` | okno s vyhledávači |
+| `src/app/feeds.rs` | otevření kanálu, který stránka nabízí |
 | `src/app/outline.rs` | osnova stránky |
 | `src/app/suggest.rs` | napovídání v adresním řádku |
 | `src/app/download.rs` | stahování vybraného odkazu a složka pro ně |
@@ -351,6 +360,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/page.rs` | DOM, formuláře a jejich odeslání |
 | `src/pages.rs` | vnitřní stránky: domovská, nápověda, README, licence, chyby |
 | `src/markdown.rs` | převod markdownu na HTML |
+| `src/feed.rs` | převod kanálů RSS a Atom na seznam článků |
 | `src/youtube.rs` | rozpoznání videí z YouTube a jejich stránka |
 | `src/engines.rs` | vyhledávače a jejich zkratky |
 | `src/search.rs` | hledání textu na stránce |

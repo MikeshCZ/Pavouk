@@ -10,6 +10,7 @@ use super::App;
 use super::input::{Mode, PromptKind};
 use super::tabs::{Loading, Nav};
 use crate::clipboard;
+use crate::feed;
 use crate::js;
 use crate::net::{self, Request, Response};
 use crate::page::{Kind, Page, clean};
@@ -264,7 +265,9 @@ impl App {
             self.message = Some(t().messages.internal_bookmark.into());
             return;
         }
-        self.message = Some(match self.bookmarks.toggle(page.url.as_str(), &page.title) {
+        // S ikonou se kanál pozná od stránky téhož webu i v seznamu záložek.
+        let icon = if feed::is_feed(page) { feed::ICON } else { "" };
+        self.message = Some(match self.bookmarks.toggle(page.url.as_str(), &format!("{icon}{}", page.title)) {
             Ok(true) => t().messages.bookmark_added.into(),
             Ok(false) => t().messages.bookmark_removed.into(),
             Err(e) => (t().storage.bookmarks_not_saved)(&e),

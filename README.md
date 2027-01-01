@@ -46,6 +46,7 @@ Click an image to enlarge it.
 - a choice of search engines with shortcuts, such as `w spider` for Wikipedia
 - page outline for jumping to a heading
 - formatted Markdown files, both local and from the web
+- RSS and Atom feeds as a list of articles with previews, podcasts play right from it
 - optional restoring of tabs on the next start
 - forms and persistent cookies
 - PNG, JPEG, GIF, WebP and SVG images, including drawings embedded in the page, through the sixel, kitty or iTerm2 protocol, made of characters elsewhere
@@ -180,6 +181,7 @@ The same overview is shown in the program with `?` or `F1`. The shortcuts are ba
 | `gh` | home page |
 | `r` | reload (press twice for the result of a form) |
 | `J` | load the page in Firefox, including JavaScript |
+| `gf` | open the RSS or Atom feed offered by the page |
 | `yy` | copy the page address to the clipboard |
 | `gx` | open a link, audio, video, PDF or the whole page in the default app |
 | `gd` | download the selected link, audio, video or PDF |
@@ -273,6 +275,12 @@ The search engine has to work without JavaScript and cookie consent, which Googl
 Pavouk saves the address, title and time of every page it loads. The exceptions are internal pages, results of submitted forms and tabs restored on start. The **History** row in the settings decides how long the entries are kept. Older ones are deleted on the next start. With history off, nothing new is saved, but the existing entries stay until you delete them with the **Delete history** row, which asks first.
 
 From the second character on, the address bar shows up to six matching bookmarks and pages from the history. Parts of words from the title or address are enough, in any order and without accents. Bookmarks and pages opened often and recently come first. Pick a suggestion with the arrows, `Tab` or a click; you can still edit it before you confirm it. Until you pick one, `Enter` opens exactly what you typed.
+
+### RSS and Atom feeds
+
+A feed is shown as a list of articles, with an RSS icon before its title in the header and in bookmarks. The icon needs a font from [Nerd Fonts](https://www.nerdfonts.com), other fonts show an empty box or a question mark instead. Each has a title linking to the website, a preview image, the date, the author and a short excerpt. The `go` keys open an outline with the titles of all articles. Audio and video, mostly in podcasts, play when you press `Enter` on `[▶ audio]` or `[▶ video]`.
+
+Websites often link to their feed only in the page header, where the link is not visible. The `gf` keys open such a feed, and when the website offers more of them, they let you pick one. You can also enter the address of a feed directly, or a path to a file. A feed can be bookmarked like any other page, and `r` shows its new articles.
 
 ### Audio, video and PDF
 

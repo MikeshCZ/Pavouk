@@ -12,6 +12,7 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use url::Url;
 
 use crate::engines::Engines;
+use crate::feed;
 use crate::markdown;
 use crate::pages::{binary_notice, escape, image_page};
 use crate::texts::t;
@@ -298,7 +299,9 @@ fn is_textual(mime: &str) -> bool {
 fn to_html(body: &[u8], content_type: &str, url: &Url) -> String {
     let text = decode(body, content_type, url);
     let mime = mime_of(content_type);
-    if is_html(&mime) {
+    if let Some(list) = feed::page(&text, url) {
+        list
+    } else if is_html(&mime) {
         text
     } else if is_markdown(&mime, url) {
         markdown::page(&text, url)

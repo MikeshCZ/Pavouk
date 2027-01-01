@@ -1350,6 +1350,7 @@ dependencies = [
  "ratatui",
  "ratatui-image",
  "resvg",
+ "roxmltree",
  "scraper",
  "serde_json",
  "sys-locale",

@@ -3,6 +3,7 @@
 mod download;
 mod draw;
 mod engines;
+mod feeds;
 mod input;
 mod media;
 mod navigate;

@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use ego_tree::{NodeId, NodeRef};
 use scraper::Node;
 
+use crate::feed;
 use crate::page::{Page, attr, clean, is_hidden, tag, text_of};
 
 /// Kratší text za článek nepovažujeme.
@@ -58,6 +59,10 @@ impl Stats {
 type NodeStats = HashMap<NodeId, Stats>;
 
 pub fn extract(page: &Page) -> Option<Article> {
+    // Kanál je seznam článků, žádný z nich nemá zakrýt ostatní.
+    if feed::is_feed(page) {
+        return None;
+    }
     let body = page.html.tree.root().descendants().find(|n| tag(*n) == "body")?;
     let mut nodes: Vec<NodeRef<Node>> = Vec::new();
     // Skryté bloky se nevypisují, takže nesmí soutěžit o to, co je článek. Prvky jsou v pořadí dokumentu.

@@ -12,7 +12,7 @@ use crate::platform;
 use crate::storage;
 use crate::texts::t;
 
-const DAY: i64 = 24 * 60 * 60;
+pub const DAY: i64 = 24 * 60 * 60;
 /// Kolik návštěv ukáže jedna stránka s historií. Rozvrhnout jich najednou desetitisíce by trvalo.
 const PER_PAGE: usize = 1000;
 
@@ -209,7 +209,7 @@ fn now() -> i64 {
 }
 
 /// Kolikátý den od 1. 1. 1970 a kolikátá minuta dne to je v místním čase.
-fn local(time: i64) -> (i64, i64) {
+pub fn local(time: i64) -> (i64, i64) {
     let time = time.saturating_add(platform::utc_offset(time));
     (time.div_euclid(DAY), time.rem_euclid(DAY) / 60)
 }
@@ -223,7 +223,7 @@ fn name(day: i64, today: i64) -> String {
 }
 
 /// Datum podle počtu dní od 1. 1. 1970.
-fn date(days: i64) -> Date {
+pub fn date(days: i64) -> Date {
     // Rok se počítá od března, aby přestupný den vyšel na jeho konec. Čtyři století mají vždy stejně dní.
     let shifted = days + 719_468;
     let (era, day) = (shifted.div_euclid(146_097), shifted.rem_euclid(146_097));
@@ -236,6 +236,17 @@ fn date(days: i64) -> Date {
         month: ((month + 2) % 12) as usize,
         year: year + era * 400 + i64::from(month >= 10),
     }
+}
+
+/// Počet dní od 1. 1. 1970. Opak `date`, měsíce se ale počítají od jedné. `None`, když takové datum být nemůže.
+pub fn days(year: i64, month: i64, day: i64) -> Option<i64> {
+    if !(1..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let year = if month < 3 { year - 1 } else { year };
+    let (era, year) = (year.div_euclid(400), year.rem_euclid(400));
+    let day = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    Some(era * 146_097 + year * 365 + year / 4 - year / 100 + day - 719_468)
 }
 
 fn stamp(path: &Path) -> Stamp {
