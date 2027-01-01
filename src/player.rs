@@ -31,6 +31,9 @@ const YT_DLP: &str = "yt-dlp";
 /// Větší obraz by se do okna stejně zmenšoval. Když takový není, vezme se jakýkoli.
 const YOUTUBE_FORMAT: &str = "--ytdl-format=bv*[height<=720]+ba/b[height<=720]/bv*+ba/b";
 
+/// Kód, kterým na Windows skončí program přerušený přes Ctrl+C (`STATUS_CONTROL_C_EXIT`).
+const CTRL_C_EXIT: i32 = 0xC000_013A_u32 as i32;
+
 /// Co se má přehrát nebo zobrazit, jakmile rozhraní uvolní terminál.
 pub struct Playback {
     pub target: OsString,
@@ -182,7 +185,7 @@ fn file_name(url: &Url) -> String {
         Some(stem) => &name[..stem.len()],
         None => &name,
     };
-    format!("{}.pdf", if stem.is_empty() { t().media.document } else { stem })
+    format!("{}.pdf", if stem.is_empty() || platform::reserved_name(stem) { t().media.document } else { stem })
 }
 
 /// Čím má `mpv` kreslit obraz. Co neumí, to přeskočí. Kreslení ze znaků funguje všude.
@@ -213,7 +216,7 @@ pub fn youtube_available() -> bool {
 }
 
 fn installed(name: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(name).is_file()))
+    platform::find_program(name).is_some()
 }
 
 /// Předá terminál jinému programu a počká, až skončí. Volající pak musí celou obrazovku překreslit.
@@ -224,8 +227,8 @@ pub fn play(playback: &Playback) -> Result<(), String> {
     }
     let name = program(playback.kind);
     match result.map_err(|e| (t().messages.not_started)(&name, &e))?.code() {
-        // U mpv znamená 4 ukončení signálem, tedy třeba Ctrl+C.
-        Some(0 | 4) | None => Ok(()),
+        // U mpv znamená 4 ukončení signálem, tedy třeba Ctrl+C. Windows pro něj mají vlastní kód.
+        Some(0 | 4 | CTRL_C_EXIT) | None => Ok(()),
         Some(_) if playback.youtube => Err((t().media.youtube_failed)(&YT_DLP)),
         Some(_) => Err((t().media.not_playable)(&name)),
     }
@@ -239,7 +242,17 @@ fn hand_over(playback: &Playback) -> io::Result<ExitStatus> {
     }
     out.flush()?;
     disable_raw_mode()?;
-    let run = |window| Command::new(program(playback.kind)).args(arguments(playback, window)).status();
+    let name = program(playback.kind);
+    let program = platform::find_program(name).unwrap_or_else(|| name.into());
+    let run = |window| {
+        let mut command = Command::new(&program);
+        if cfg!(windows) {
+            // `mpv.exe` je okenní program a s terminálem pracuje, jen když mu to řekne tahle proměnná.
+            // Jinak ji nastavuje `mpv.com`, které ale v `PATH` být nemusí.
+            command.env("_started_from_console", "yes");
+        }
+        command.args(arguments(playback, window)).status()
+    };
     let mut status = run(playback.window);
     // Kódem 1 skončí starší mpv, které přepínače pro okno nezná, kódem 2 sestavení bez filtrů pro obraz zvuku.
     let refused = |code| code == Some(1) || code == Some(2) && playback.kind == Media::Audio;

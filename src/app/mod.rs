@@ -25,8 +25,11 @@ use ratatui::crossterm::event::{
 };
 use ratatui::crossterm::execute;
 use ratatui::layout::Rect;
+#[cfg(not(windows))]
 use ratatui_image::picker::cap_parser::QueryStdioOptions;
-use ratatui_image::picker::{Capability, Picker, ProtocolType};
+use ratatui_image::picker::Picker;
+#[cfg(not(windows))]
+use ratatui_image::picker::{Capability, ProtocolType};
 use url::Url;
 
 use self::engines::Draft;
@@ -185,12 +188,19 @@ pub fn run(url: Option<Url>, reader: bool, download_dir: Option<PathBuf>) -> io:
 
 /// Zeptá se terminálu, jestli umí číst obrázky ze sdílené paměti. Přes SSH například nemůže.
 /// Ptá se zvlášť, aby ji nepoužily i obrázky stránky: co by se nestihlo vykreslit, zůstalo by v ní viset.
+#[cfg(not(windows))]
 fn shares_memory(picker: &Picker) -> bool {
     if picker.protocol_type() != ProtocolType::Kitty {
         return false;
     }
     let probe = QueryStdioOptions { kitty_shared_memory_object: QueryStdioOptions::probe_kitty_smo(), ..Default::default() };
     Picker::from_query_stdio_with_options(probe).is_ok_and(|p| p.capabilities().contains(&Capability::KittySharedMemory))
+}
+
+/// Na Windows kitty protokol sdílenou paměť nemá.
+#[cfg(windows)]
+fn shares_memory(_: &Picker) -> bool {
+    false
 }
 
 impl App {

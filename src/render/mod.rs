@@ -172,7 +172,8 @@ pub fn render(page: &Page, width: usize, images: Option<&Sizes>, frames: bool, a
 /// Umí terminál 24bitové barvy?
 pub fn truecolor() -> bool {
     static SUPPORTED: LazyLock<bool> =
-        LazyLock::new(|| std::env::var("COLORTERM").is_ok_and(|v| matches!(v.as_str(), "truecolor" | "24bit")));
+        // Konzole ve Windows je umějí všechny, jen to neoznamují.
+        LazyLock::new(|| cfg!(windows) || std::env::var("COLORTERM").is_ok_and(|v| matches!(v.as_str(), "truecolor" | "24bit")));
     *SUPPORTED
 }
 

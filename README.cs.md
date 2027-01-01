@@ -64,7 +64,7 @@ Kliknutím se obrázek zvětší.
 | --- | --- |
 | Linux | podporovaný |
 | macOS | podporovaný |
-| Windows | v plánu, zatím nejde přeložit |
+| Windows (x86_64) | podporovaný, nejlépe ve [Windows Terminalu](https://aka.ms/terminal) |
 
 ## Instalace
 
@@ -83,12 +83,18 @@ Novou verzi nainstaluješ přes `brew update` a `brew upgrade pavouk`. Na Linuxu
 
 ### Hotový program
 
-Archivy pro Linux a macOS (x86_64 i ARM) jsou ve [vydáních na GitHubu](https://github.com/MikeshCZ/Pavouk/releases). Rozbal je a soubor `pavouk` přesuň do složky, která je v `PATH`, například `~/.local/bin`. Na Linuxu je potřeba OpenSSL 3 a glibc 2.35 nebo novější.
+Archivy pro Linux a macOS (x86_64 i ARM) a pro Windows (x86_64) jsou ve [vydáních na GitHubu](https://github.com/MikeshCZ/Pavouk/releases). Rozbal je a soubor `pavouk` přesuň do složky, která je v `PATH`, například `~/.local/bin`. Na Linuxu je potřeba OpenSSL 3 a glibc 2.35 nebo novější.
 
 Program není podepsaný certifikátem Apple. Když ho macOS odmítne spustit, povol ho příkazem:
 
 ```sh
 xattr -d com.apple.quarantine pavouk
+```
+
+Na Windows rozbal zip a `pavouk.exe` přesuň do složky, která je v `PATH`. Nic dalšího instalovat nemusíš. Ani tady není program podepsaný, takže ho při prvním spuštění může zastavit filtr SmartScreen. Povolíš ho v PowerShellu:
+
+```powershell
+Unblock-File pavouk.exe
 ```
 
 ### Ze zdrojového kódu
@@ -99,6 +105,8 @@ Potřebuješ [Rust](https://www.rust-lang.org/tools/install) 1.90 nebo novějš�
 sudo pacman -S --needed base-devel openssl               # Arch Linux a odvozené distribuce
 sudo apt install build-essential libssl-dev pkg-config   # Debian a Ubuntu
 ```
+
+Na Windows potřebuje Rust nástroje Visual C++, jejich instalaci nabídne `rustup` sám. OpenSSL tam potřeba není.
 
 V adresáři projektu spusť:
 
@@ -123,13 +131,22 @@ sudo pacman -S mpv yt-dlp deno tdf firefox   # Arch Linux a odvozené distribuce
 sudo apt install mpv                         # Debian a Ubuntu
 ```
 
+Na Windows přes winget, po instalaci otevři nový terminál:
+
+```powershell
+winget install mpv-player.mpv-CI.MSVC
+winget install yt-dlp.yt-dlp
+winget install DenoLand.Deno
+winget install Mozilla.Firefox
+```
+
 YouTube se často mění a starší `yt-dlp` s ním přestává fungovat, proto ho udržuj aktuální. V Debianu a Ubuntu bývá v balíčcích zastaralý, tam ho nainstaluj podle [jeho návodu](https://github.com/yt-dlp/yt-dlp/wiki/Installation).
 
-Kde `tdf` v balíčcích není, postupuj podle [jeho README](https://github.com/itsjunetime/tdf#installation).
+Kde `tdf` v balíčcích není, postupuj podle [jeho README](https://github.com/itsjunetime/tdf#installation). Na Windows `tdf` [zatím nefunguje](https://github.com/itsjunetime/tdf/issues/167), proto ho tam neinstaluj. PDF pak otevře výchozí aplikace.
 
 ### Terminál
 
-Skutečné obrázky, ostré video a PDF v `tdf` vyžadují terminál s grafickým protokolem, například Kitty, Ghostty, WezTerm nebo iTerm2. Jinde se obrázky a video skládají ze znaků a PDF otevře výchozí aplikace. Ostré video umí `mpv` přes protokol kitty, přes sixel jen v sestavení, které ho podporuje.
+Skutečné obrázky, ostré video a PDF v `tdf` vyžadují terminál s grafickým protokolem, například Kitty, Ghostty, WezTerm, iTerm2 nebo Windows Terminal od verze 1.22. Jinde se obrázky a video skládají ze znaků a PDF otevře výchozí aplikace. Ostré video umí `mpv` přes protokol kitty, přes sixel jen v sestavení, které ho podporuje. Sestavení pro Windows z wingetu sixel nemá, takže ve Windows Terminalu se video skládá ze znaků.
 
 ## Použití
 
@@ -212,7 +229,7 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vyc
 | `q`, `:q` | konec, při stahování nebo více panelech, které se příště neobnoví, až po potvrzení |
 | `Ctrl+C` | konec bez dotazu |
 
-Kopírování přes `yy` používá na macOS `pbcopy`, na Linuxu `wl-copy`, `xclip` nebo `xsel`. Přes SSH, nebo když tyto programy chybí, o zkopírování požádá terminál (OSC 52). Ten to musí umět a mít povolené, v tmuxu je navíc potřeba `set -g set-clipboard on`.
+Kopírování přes `yy` používá na macOS `pbcopy`, na Linuxu `wl-copy`, `xclip` nebo `xsel`, na Windows přímo schránku systému. Přes SSH, nebo když tyto programy chybí, o zkopírování požádá terminál (OSC 52). Ten to musí umět a mít povolené, v tmuxu je navíc potřeba `set -g set-clipboard on`.
 
 Text z terminálu vybereš myší se Shiftem, na macOS v iTerm2 s klávesou Option a v Terminálu s Fn.
 
@@ -244,7 +261,7 @@ Obrázek s průhledným okolím, jehož kresba by na pozadí stránky zanikla, n
 
 Když se video nezobrazí nebo je obraz rozbitý, přepni **Video v terminálu** na „jen ze znaků“. `mpv` se pak spustí s `--vo=tct`, což funguje v každém terminálu, a zvuk se přehraje bez okna. Automaticky se výstup volí podle terminálu: `--vo=kitty,tct`, `--vo=sixel,tct`, nebo jen `--vo=tct`.
 
-Jazyk platí i pro `--help`, chybové hlášky a tohle README. „Podle systému“ se řídí proměnnými `LC_ALL`, `LC_MESSAGES` a `LANG`, a když v nich na macOS žádný jazyk není, nastavením systému. V českém systému to znamená češtinu, v každém jiném angličtinu. O stejný jazyk si Pavouk řekne i webům, které jich nabízejí víc; jen stránky načtené přes `J` se řídí jazykem Firefoxu.
+Jazyk platí i pro `--help`, chybové hlášky a tohle README. „Podle systému“ se řídí proměnnými `LC_ALL`, `LC_MESSAGES` a `LANG`, a když v nich na macOS a Windows žádný jazyk není, nastavením systému. V českém systému to znamená češtinu, v každém jiném angličtinu. O stejný jazyk si Pavouk řekne i webům, které jich nabízejí víc; jen stránky načtené přes `J` se řídí jazykem Firefoxu.
 
 Se zapnutým **Obnovit panely** se po spuštění bez adresy vrátí panely, které zůstaly otevřené minule. Pamatuje se jejich adresa a přibližné místo na stránce, historie zpět a vpřed ne. Hned se načte jen panel na obrazovce, ostatní až po přepnutí na ně. Panely se ukládají i za běhu, takže se vrátí i po zavření terminálu. Když Pavouka spustíš s adresou, otevře jen ji a uložené panely nechá na příště. Stejně tak druhý Pavouk spuštěný vedle prvního začne s domovskou stránkou a svoje panely neuloží. Vypnutím se uložené panely při ukončení smažou.
 
@@ -300,11 +317,11 @@ Složku změníš v nastavení na řádku **Stahovat do**. Zadává se celou ces
 
 ### Uložená data
 
-| | Linux | macOS |
-| --- | --- | --- |
-| Záložky, historie, cookies a panely k obnovení | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` |
-| Nastavení | `~/.config/pavouk/settings.json` | `~/Library/Application Support/pavouk/settings.json` |
-| Dočasný profil Firefoxu, stažená PDF a ukázky | `~/.cache/pavouk` | `~/Library/Caches/pavouk` |
+| | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Záložky, historie, cookies a panely k obnovení | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` | `%APPDATA%\pavouk\data` |
+| Nastavení | `~/.config/pavouk/settings.json` | `~/Library/Application Support/pavouk/settings.json` | `%APPDATA%\pavouk\config\settings.json` |
+| Dočasný profil Firefoxu, stažená PDF a ukázky | `~/.cache/pavouk` | `~/Library/Caches/pavouk` | `%LOCALAPPDATA%\pavouk\cache` |
 
 ## Omezení
 
@@ -316,6 +333,8 @@ Složku změníš v nastavení na řádku **Stahovat do**. Zadává se celou ces
 - Během přehrávání nebo čtení PDF nejde procházet stránky.
 - Režim čtení článek jen odhaduje, na některých webech proto může něco chybět nebo přebývat.
 - Když je Pavouk na macOS násilně ukončen, může Firefox spuštěný přes `J` zůstat běžet na pozadí.
+- Na Windows se vložený text bere jako napsaný na klávesnici, takže konec řádku v něm potvrdí adresu nebo pole.
+- Výpis z `--dump` je v UTF-8. Když ho v PowerShellu posíláš dalšímu příkazu, nastav předtím `[Console]::OutputEncoding = [Text.UTF8Encoding]::new()`, jinak se rozbije diakritika.
 
 ## Vývoj
 
@@ -376,7 +395,8 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/clipboard.rs` | kopírování do schránky |
 | `src/settings.rs` | trvalá nastavení z nabídky |
 | `src/storage.rs` | umístění souborů programu a jejich bezpečný zápis |
-| `src/platform.rs` | rozdíly mezi systémy: jazyk, práva souborů, procesy a signály |
+| `src/platform/mod.rs` | rozdíly mezi systémy: společná část a jazyk |
+| `src/platform/unix.rs`, `src/platform/windows.rs` | práva souborů, procesy, signály, dotazy na terminál a výchozí aplikace |
 | `tests/cli.rs` | testy programu z příkazové řádky |
 | `build.rs` | seznam licencí použitých knihoven pro `--license` |
 | `licenses/` | texty licencí, které knihovny samy nepřikládají |

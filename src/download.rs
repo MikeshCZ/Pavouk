@@ -13,6 +13,7 @@ use ureq::ResponseExt;
 use url::Url;
 
 use crate::net;
+use crate::platform;
 use crate::texts::t;
 
 /// Delší jméno se zkrátí. Souborové systémy dovolují 255 bajtů a přidat se může ještě číslo a `.part`.
@@ -229,7 +230,8 @@ fn safe_name(name: &str) -> Option<String> {
     let safe = |c| if r#"<>:"/\|?*"#.contains(c) { '_' } else { c };
     let name: String = name.chars().filter(|c| !hidden(c)).map(safe).collect();
     let name = name.trim_start_matches(|c: char| c == '.' || c.is_whitespace()).trim_end_matches(|c: char| c == '.' || c.is_whitespace());
-    let (stem, extension) = split_extension(name);
+    let name = if platform::reserved_name(name) { format!("_{name}") } else { name.into() };
+    let (stem, extension) = split_extension(&name);
     let room = MAX_NAME.saturating_sub(extension.len());
     let end = stem.char_indices().map(|(i, c)| i + c.len_utf8()).take_while(|end| *end <= room).last().unwrap_or(0);
     (!name.is_empty()).then(|| format!("{}{extension}", &stem[..end]))
@@ -368,6 +370,12 @@ pub mod tests {
         for empty in ["", "inline", "attachment; filename=", "attachment; filename=\"..\"", "attachment; filename*=x"] {
             assert_eq!(name(empty), "", "{empty}");
         }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn avoids_device_names() {
+        assert_eq!(["nul", "aux.zip", "auxin.zip"].map(|name| safe_name(name).unwrap()), ["_nul", "_aux.zip", "auxin.zip"]);
     }
 
     #[test]

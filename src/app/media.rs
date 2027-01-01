@@ -1,7 +1,6 @@
 //! Zvuk, video, dokumenty a výchozí aplikace systému.
 
 use std::ffi::OsStr;
-use std::process::{Command, Stdio};
 
 use ratatui_image::picker::ProtocolType;
 use url::Url;
@@ -10,7 +9,7 @@ use super::App;
 use super::tabs::Nav;
 use crate::net::{self, Request};
 use crate::page::clean;
-use crate::platform::OPENER;
+use crate::platform::{self, OPENER};
 use crate::player::{self, Playback, Window};
 use crate::render::{Item, Media};
 use crate::texts::t;
@@ -99,17 +98,8 @@ impl App {
     }
 
     fn launch(&mut self, target: &OsStr) {
-        let child = Command::new(OPENER)
-            .arg(target)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        self.message = Some(match child {
-            Ok(mut child) => {
-                std::thread::spawn(move || child.wait());
-                (t().messages.opening)(&clean(&target.to_string_lossy()))
-            }
+        self.message = Some(match platform::open(target) {
+            Ok(()) => (t().messages.opening)(&clean(&target.to_string_lossy())),
             Err(e) => (t().messages.not_started)(&OPENER, &e),
         });
     }

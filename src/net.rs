@@ -25,7 +25,9 @@ const TIMEOUT: Option<Duration> = Some(Duration::from_secs(30));
 const PDF_TIMEOUT: Option<Duration> = Some(Duration::from_secs(600));
 #[cfg(target_os = "macos")]
 const USER_AGENT: &str = concat!("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15) pavouk/", env!("CARGO_PKG_VERSION"));
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+const USER_AGENT: &str = concat!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) pavouk/", env!("CARGO_PKG_VERSION"));
+#[cfg(not(any(target_os = "macos", windows)))]
 const USER_AGENT: &str = concat!("Mozilla/5.0 (X11; Linux x86_64) pavouk/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Clone, Debug, PartialEq)]
@@ -369,6 +371,12 @@ fn file_url(path: &Path) -> Option<Url> {
     Url::parse(url.as_str()).ok()
 }
 
+/// Cesta zapsaná jako na Windows, například `C:\a.html`, `..\a.html` nebo `\\server\a.html`.
+fn is_windows_path(input: &str) -> bool {
+    let drive = matches!(input.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
+    drive || [r"\", r".\", r"..\", r"~\"].iter().any(|p| input.starts_with(p))
+}
+
 /// Vstup z adresního řádku: adresa, cesta k souboru, nebo hledaný výraz, případně se zkratkou vyhledávače.
 pub fn parse_input(input: &str, engines: &Engines) -> Option<Url> {
     let input = input.trim();
@@ -378,8 +386,9 @@ pub fn parse_input(input: &str, engines: &Engines) -> Option<Url> {
     if let Some(url) = engines.shortcut(input) {
         return Some(url);
     }
-    if ["/", "./", "../", "~/"].iter().any(|p| input.starts_with(p)) {
-        return match input.strip_prefix("~/") {
+    let path = ["/", "./", "../", "~/"].iter().any(|p| input.starts_with(p)) || cfg!(windows) && is_windows_path(input);
+    if path {
+        return match input.strip_prefix("~/").or_else(|| input.strip_prefix(r"~\")) {
             Some(rest) => file_url(&directories::BaseDirs::new()?.home_dir().join(rest)),
             None => file_url(Path::new(input)),
         };
@@ -450,7 +459,19 @@ mod tests {
         assert_eq!(p("http://x.cz"), "http://x.cz/");
         assert_eq!(p("kde je kůň"), "https://html.duckduckgo.com/html/?q=kde%20je%20k%C5%AF%C5%88");
         assert_eq!(p("rust"), "https://html.duckduckgo.com/html/?q=rust");
+        #[cfg(unix)]
         assert_eq!(p("/tmp/a.html"), "file:///tmp/a.html");
+        #[cfg(windows)]
+        {
+            for path in [r"C:\tmp\a.html", "C:/tmp/a.html", r"c:\tmp\x\..\a.html"] {
+                assert_eq!(p(path).to_lowercase(), "file:///c:/tmp/a.html");
+            }
+            assert_eq!(p(r"\\server\slozka\a.html"), "file://server/slozka/a.html");
+            for path in ["/tmp/a.html", r".\tmp\a.html", r"..\tmp\a.html", r"~\tmp\a.html"] {
+                assert!(p(path).starts_with("file:///") && p(path).ends_with("/tmp/a.html"), "{path}");
+            }
+        }
+        assert!(p("c: co to je").starts_with("https://html.duckduckgo.com/"));
         assert_eq!(p("w a.cz/b"), "https://cs.wikipedia.org/w/index.php?search=a.cz%2Fb");
         assert!(parse_input("  ", &Engines::default()).is_none());
         // Cesta se nesmí odeslat do vyhledávače.

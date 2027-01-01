@@ -1,7 +1,7 @@
 //! Testy ovládání: stisknuté klávesy a co je po nich na obrazovce.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
@@ -46,8 +46,8 @@ impl Tester {
     fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("pavouk-test-app-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        // Bez symbolických odkazů, ať adresy souborů odpovídají těm na stránkách.
-        let dir = dir.canonicalize().unwrap();
+        // Bez symbolických odkazů, ať adresy souborů odpovídají těm na stránkách. Na Windows by cesta dostala předponu `\\?\`.
+        let dir = if cfg!(windows) { dir } else { dir.canonicalize().unwrap() };
         Self { app: start(&dir), dir }
     }
 
@@ -706,7 +706,7 @@ fn downloads_selected_link() {
     t.press("\tgd");
     assert_eq!(t.message(), "Stahuji a.zip  (gc zruší)");
     t.finish_downloads();
-    assert!(t.message().starts_with("Staženo: ") && t.message().ends_with("stazene/a.zip"), "{}", t.message());
+    assert!(t.message().starts_with("Staženo: ") && t.message().ends_with(&format!("stazene{MAIN_SEPARATOR}a.zip")), "{}", t.message());
     t.press("gd\tgd");
     t.finish_downloads();
     assert_eq!(t.downloaded("stazene"), ["a (1).zip", "a.zip", "v.mp4"]);
@@ -793,7 +793,7 @@ fn changes_download_folder() {
     let default = t.dir.join("stazene");
     t.press("Sjjjjjjjj");
     let screen = t.screen();
-    assert!(screen.contains("Stahovat do") && screen.contains("/stazene ") && screen.contains("Enter změní složku"), "{screen}");
+    assert!(screen.contains("Stahovat do") && screen.contains(&format!("{MAIN_SEPARATOR}stazene ")) && screen.contains("Enter změní složku"), "{screen}");
     // Šipky tu nemají co přepínat. Esc psaní zruší a zůstane v nabídce.
     t.key(KeyCode::Right, KeyModifiers::NONE);
     t.press("\nx\x1b");

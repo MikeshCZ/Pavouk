@@ -273,8 +273,6 @@ fn parse(text: &str) -> Vec<Visit> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
@@ -300,7 +298,8 @@ mod tests {
         a.refresh();
         assert_eq!((urls(&a), urls(&b)), (vec!["https://a.cz/", "https://b.cz/"], vec!["https://a.cz/", "https://b.cz/"]));
         assert_eq!(a.visits()[0].title, "A ž B");
-        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&path.metadata().unwrap().permissions()) & 0o777, 0o600);
 
         // Z poškozeného souboru zůstane, co jde přečíst.
         let mut data = std::fs::read(&path).unwrap();

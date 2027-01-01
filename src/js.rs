@@ -158,6 +158,7 @@ fn connect(address: &str) -> Result<WebSocket<TcpStream>, String> {
 /// Proces s jednorázovým profilem. Při zahození se ukončí a profil se smaže.
 struct Process {
     child: Child,
+    leash: platform::Leash,
     profile: PathBuf,
 }
 
@@ -171,11 +172,19 @@ impl Process {
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
         platform::isolate_firefox(&mut command, &profile).map_err(not_prepared)?;
-        let child = command.spawn().map_err(|e| {
+        let mut child = command.spawn().map_err(|e| {
             let _ = std::fs::remove_dir_all(&profile);
             if e.kind() == ErrorKind::NotFound { t().firefox.not_installed.to_string() } else { not_prepared(e) }
         })?;
-        Ok(Self { child, profile })
+        match platform::Leash::new(&child) {
+            Ok(leash) => Ok(Self { child, leash, profile }),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_dir_all(&profile);
+                Err(not_prepared(e))
+            }
+        }
     }
 
     /// Počká, až Firefox oznámí, na jaké adrese poslouchá.
@@ -204,6 +213,7 @@ impl Process {
 impl Drop for Process {
     fn drop(&mut self) {
         let _ = self.child.kill();
+        self.leash.kill();
         let _ = self.child.wait();
         // Procesy pro obsah stránek končí o chvilku později a ještě mohou zapisovat.
         for _ in 0..20 {

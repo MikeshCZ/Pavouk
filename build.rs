@@ -24,6 +24,11 @@ fn main() -> Result<(), Error> {
     for path in ["build.rs", "Cargo.lock", "licenses"] {
         println!("cargo:rerun-if-changed={path}");
     }
+    // Vykreslování stránky se zanořuje a hlavní vlákno má na Windows jen 1 MB zásobníku. Jinde mívá 8 MB.
+    let target = |name: &str| std::env::var(format!("CARGO_CFG_TARGET_{name}")).unwrap_or_default();
+    if target("OS") == "windows" && target("ENV") == "msvc" {
+        println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+    }
     let mut libraries = libraries()?;
     libraries.push(Library {
         // Jméno v jazyce uživatele doplní až program.

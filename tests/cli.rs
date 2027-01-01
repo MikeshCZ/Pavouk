@@ -1,10 +1,9 @@
 //! Zkouší hotový program z příkazové řádky.
 
-use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 use std::process::{Command, Output, Stdio};
 
-/// Program v češtině a bez nastavení toho, kdo testy spouští.
+/// Program v češtině a bez nastavení toho, kdo testy spouští. Na Windows se složka uživatele změnit nedá,
+/// takže tam testy s češtinou projdou, jen když v Pavoukovi není uložený jiný jazyk.
 fn command() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_pavouk"));
     command.env("HOME", env!("CARGO_TARGET_TMPDIR")).env_remove("XDG_CONFIG_HOME").env("LC_ALL", "cs_CZ.UTF-8");
@@ -65,10 +64,13 @@ fn survives_closed_pipe() {
 }
 
 #[test]
+#[cfg(unix)]
 fn accepts_file_name_outside_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+
     let dir = std::env::temp_dir().join(format!("pavouk-test-bytes-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(OsStr::from_bytes(b"\xff.html"));
+    let path = dir.join(std::ffi::OsStr::from_bytes(b"\xff.html"));
     // macOS takový soubor vytvořit nedovolí, pak má program jen srozumitelně skončit.
     let created = std::fs::write(&path, "<p>obsah</p>").is_ok();
     let out = command().arg("--dump").arg(&path).output().unwrap();
@@ -104,6 +106,7 @@ fn follows_system_language() {
 }
 
 #[test]
+#[cfg(unix)]
 fn prefers_saved_language() {
     let home = std::env::temp_dir().join(format!("pavouk-test-language-{}", std::process::id()));
     for folder in [".config/pavouk", "Library/Application Support/pavouk"] {

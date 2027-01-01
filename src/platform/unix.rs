@@ -1,22 +1,28 @@
-//! Vše, co se mezi systémy liší nebo na Windows nejde stejně: jazyk, práva souborů, procesy a signály.
+//! Linux a macOS.
 
+use std::ffi::OsStr;
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// Příkaz, který otevře adresu ve výchozí aplikaci.
 pub const OPENER: &str = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
 
-/// Jazyk, který má uživatel nastavený v systému, například `cs-CZ`.
-pub fn language() -> Option<String> {
-    // Přednost mají proměnné prostředí i na macOS. `C` ale neznamená angličtinu, jen že jazyk nikdo nevybral.
-    let mut variables = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().filter_map(|name| std::env::var(name).ok());
-    let chosen = |value: &String| !matches!(value.split('.').next(), Some("" | "C" | "POSIX"));
-    variables.find(|v| !v.is_empty()).filter(chosen).or_else(sys_locale::get_locale)
+/// Otevře adresu nebo soubor ve výchozí aplikaci a nečeká na ni.
+pub fn open(target: &OsStr) -> io::Result<()> {
+    let mut child =
+        Command::new(OPENER).arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// Jméno souboru, které si systém vyhrazuje pro zařízení. Je to potíž jen na Windows.
+pub fn reserved_name(_: &str) -> bool {
+    false
 }
 
 /// Otevře pro zápis prázdný soubor, který smí číst jen vlastník.
@@ -135,4 +141,15 @@ pub fn isolate_firefox(command: &mut Command, profile: &Path) -> io::Result<()> 
         });
     }
     Ok(())
+}
+
+/// Drží procesy, které Firefox spustí. Tady stačí ukončit ten hlavní.
+pub struct Leash;
+
+impl Leash {
+    pub fn new(_: &Child) -> io::Result<Self> {
+        Ok(Self)
+    }
+
+    pub fn kill(&self) {}
 }

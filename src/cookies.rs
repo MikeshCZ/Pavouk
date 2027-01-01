@@ -107,7 +107,6 @@ fn write(path: &Path, cookies: &Map) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use ureq::http::Uri;
 
     fn set(agent: &ureq::Agent, cookie: &str) {
@@ -136,7 +135,8 @@ mod tests {
         let mut in_a = Cookies::load(Some(path.clone()), &crate::net::agent()).0;
         in_a.save(&a).unwrap();
         assert_eq!(names(&path), ["stara"]);
-        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&fs::metadata(&path).unwrap().permissions()) & 0o777, 0o600);
 
         let mut in_b = Cookies::load(Some(path.clone()), &b).0;
         set(&b, "z_b=1; Max-Age=1000");

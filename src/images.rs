@@ -422,7 +422,8 @@ fn same_site(a: &Url, b: &Url) -> bool {
 fn allowed(url: &Url, from: &Url) -> bool {
     match url.scheme() {
         "http" | "https" => true,
-        "file" => from.scheme() == "file",
+        // Obrázek na cizím počítači by na Windows při pouhém zobrazení stránky odeslal přihlášení uživatele.
+        "file" => from.scheme() == "file" && url.host_str() == from.host_str(),
         "about" => from.scheme() == "about",
         _ => false,
     }
@@ -649,6 +650,8 @@ mod tests {
         let u = |s| Url::parse(s).unwrap();
         assert!(!allowed(&u("file:///a.png"), &u("https://a.cz")));
         assert!(allowed(&u("file:///a.png"), &u("file:///b.html")));
+        assert!(!allowed(&u("file://server/slozka/a.png"), &u("file:///b.html")));
+        assert!(allowed(&u("file://server/slozka/a.png"), &u("file://server/b.html")));
         assert!(!allowed(&u("data:image/png;base64,AA"), &u("https://a.cz")));
     }
 }

@@ -66,7 +66,7 @@ Click an image to enlarge it.
 | --- | --- |
 | Linux | supported |
 | macOS | supported |
-| Windows | planned, does not compile yet |
+| Windows (x86_64) | supported, best in [Windows Terminal](https://aka.ms/terminal) |
 
 ## Installation
 
@@ -85,12 +85,18 @@ To install a new version, run `brew update` and `brew upgrade pavouk`. Linux nee
 
 ### Prebuilt program
 
-Archives for Linux and macOS (both x86_64 and ARM) are in the [releases on GitHub](https://github.com/MikeshCZ/Pavouk/releases). Unpack one and move the `pavouk` file to a folder in your `PATH`, such as `~/.local/bin`. Linux needs OpenSSL 3 and glibc 2.35 or newer.
+Archives for Linux and macOS (both x86_64 and ARM) and for Windows (x86_64) are in the [releases on GitHub](https://github.com/MikeshCZ/Pavouk/releases). Unpack one and move the `pavouk` file to a folder in your `PATH`, such as `~/.local/bin`. Linux needs OpenSSL 3 and glibc 2.35 or newer.
 
 The program is not signed with an Apple certificate. If macOS refuses to run it, allow it with:
 
 ```sh
 xattr -d com.apple.quarantine pavouk
+```
+
+On Windows, unpack the zip and move `pavouk.exe` to a folder in your `PATH`. You do not have to install anything else. The program is not signed here either, so the SmartScreen filter may stop it when you first run it. Allow it in PowerShell with:
+
+```powershell
+Unblock-File pavouk.exe
 ```
 
 ### From source
@@ -101,6 +107,8 @@ You need [Rust](https://www.rust-lang.org/tools/install) 1.90 or newer, and on L
 sudo pacman -S --needed base-devel openssl               # Arch Linux and derived distributions
 sudo apt install build-essential libssl-dev pkg-config   # Debian and Ubuntu
 ```
+
+On Windows, Rust needs the Visual C++ tools, `rustup` offers to install them by itself. OpenSSL is not needed there.
 
 In the project folder, run:
 
@@ -125,13 +133,22 @@ sudo pacman -S mpv yt-dlp deno tdf firefox   # Arch Linux and derived distributi
 sudo apt install mpv                         # Debian and Ubuntu
 ```
 
+On Windows, use winget and open a new terminal after the installation:
+
+```powershell
+winget install mpv-player.mpv-CI.MSVC
+winget install yt-dlp.yt-dlp
+winget install DenoLand.Deno
+winget install Mozilla.Firefox
+```
+
 YouTube changes often and older versions of `yt-dlp` stop working with it, so keep it up to date. The Debian and Ubuntu packages tend to be outdated, install it there according to [its instructions](https://github.com/yt-dlp/yt-dlp/wiki/Installation).
 
-Where `tdf` is not packaged, follow [its README](https://github.com/itsjunetime/tdf#installation).
+Where `tdf` is not packaged, follow [its README](https://github.com/itsjunetime/tdf#installation). On Windows, `tdf` [does not work yet](https://github.com/itsjunetime/tdf/issues/167), so do not install it there. PDF then opens in the default app.
 
 ### Terminal
 
-Real images, sharp video and PDF in `tdf` need a terminal with a graphics protocol, such as Kitty, Ghostty, WezTerm or iTerm2. Elsewhere, images and video are made of characters and PDF opens in the default app. `mpv` can show sharp video through the kitty protocol, and through sixel only in builds that support it.
+Real images, sharp video and PDF in `tdf` need a terminal with a graphics protocol, such as Kitty, Ghostty, WezTerm, iTerm2 or Windows Terminal 1.22 and newer. Elsewhere, images and video are made of characters and PDF opens in the default app. `mpv` can show sharp video through the kitty protocol, and through sixel only in builds that support it. The Windows build from winget does not, so video in Windows Terminal is made of characters.
 
 ## Usage
 
@@ -214,7 +231,7 @@ The same overview is shown in the program with `?` or `F1`. The shortcuts are ba
 | `q`, `:q` | quit, asks first when a download is running or several tabs are open that will not be restored |
 | `Ctrl+C` | quit without asking |
 
-Copying with `yy` uses `pbcopy` on macOS and `wl-copy`, `xclip` or `xsel` on Linux. Over SSH, or when these programs are missing, it asks the terminal to copy (OSC 52). The terminal has to support and allow it, and tmux also needs `set -g set-clipboard on`.
+Copying with `yy` uses `pbcopy` on macOS, `wl-copy`, `xclip` or `xsel` on Linux, and the system clipboard directly on Windows. Over SSH, or when these programs are missing, it asks the terminal to copy (OSC 52). The terminal has to support and allow it, and tmux also needs `set -g set-clipboard on`.
 
 To select text in the terminal, hold Shift while using the mouse. On macOS, hold Option in iTerm2 and Fn in Terminal.
 
@@ -246,7 +263,7 @@ With **Theme** set to “same as terminal”, Pavouk asks the terminal for its b
 
 If a video does not show or the picture is broken, set **Video in terminal** to “made of characters”. `mpv` then runs with `--vo=tct`, which works in every terminal, and audio plays without a window. The automatic output depends on the terminal: `--vo=kitty,tct`, `--vo=sixel,tct`, or just `--vo=tct`.
 
-The language also applies to `--help`, error messages and this README. “Same as system” follows the `LC_ALL`, `LC_MESSAGES` and `LANG` variables, and the system settings on macOS when they name no language. On a Czech system it means Czech, on any other English. Websites that come in several languages are asked for the same one; only pages loaded with `J` follow the language of Firefox.
+The language also applies to `--help`, error messages and this README. “Same as system” follows the `LC_ALL`, `LC_MESSAGES` and `LANG` variables, and the system settings on macOS and Windows when they name no language. On a Czech system it means Czech, on any other English. Websites that come in several languages are asked for the same one; only pages loaded with `J` follow the language of Firefox.
 
 With **Restore tabs** on, starting without an address brings back the tabs that were open last time. Pavouk remembers their addresses and roughly where you were on the page, but not the back and forward history. Only the tab on the screen loads right away, the others when you switch to them. Tabs are also saved while Pavouk runs, so they come back even after you close the terminal. If you start Pavouk with an address, it opens only that and keeps the saved tabs for the next time. Likewise, a second Pavouk running next to the first one starts with the home page and does not save its tabs. Turning the setting off deletes the saved tabs when you quit.
 
@@ -302,11 +319,11 @@ To change the folder, use the **Download to** row in the settings. Enter a full 
 
 ### Stored data
 
-| | Linux | macOS |
-| --- | --- | --- |
-| Bookmarks, history, cookies and tabs to restore | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` |
-| Settings | `~/.config/pavouk/settings.json` | `~/Library/Application Support/pavouk/settings.json` |
-| Temporary Firefox profile, downloaded PDFs and samples | `~/.cache/pavouk` | `~/Library/Caches/pavouk` |
+| | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Bookmarks, history, cookies and tabs to restore | `~/.local/share/pavouk` | `~/Library/Application Support/pavouk` | `%APPDATA%\pavouk\data` |
+| Settings | `~/.config/pavouk/settings.json` | `~/Library/Application Support/pavouk/settings.json` | `%APPDATA%\pavouk\config\settings.json` |
+| Temporary Firefox profile, downloaded PDFs and samples | `~/.cache/pavouk` | `~/Library/Caches/pavouk` | `%LOCALAPPDATA%\pavouk\cache` |
 
 ## Limitations
 
@@ -318,6 +335,8 @@ To change the folder, use the **Download to** row in the settings. Enter a full 
 - You cannot browse pages while playing media or reading a PDF.
 - Reader mode only guesses what the article is, so on some websites something may be missing or left over.
 - If Pavouk is killed on macOS, Firefox started with `J` may keep running in the background.
+- On Windows, pasted text is taken as typed on the keyboard, so a line break in it confirms the address or field.
+- The output of `--dump` is in UTF-8. To pass it to another command in PowerShell, first set `[Console]::OutputEncoding = [Text.UTF8Encoding]::new()`, otherwise accented letters break.
 
 ## Development
 

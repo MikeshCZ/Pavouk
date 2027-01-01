@@ -114,14 +114,15 @@ pub fn remove_stale(cache: &Path, prefix: &str) {
 
 #[cfg(test)]
 mod tests {
-    use std::process::Command;
+    use std::process::{Command, Stdio};
 
     use super::*;
 
     #[test]
     fn shortens_home() {
         let home = home().unwrap();
-        for (path, text) in [(home.join("a/b"), "~/a/b"), (home, "~"), ("/a".into(), "/a")] {
+        let (nested, outside) = if cfg!(windows) { (r"~\a\b", r"C:\a") } else { ("~/a/b", "/a") };
+        for (path, text) in [(home.join("a").join("b"), nested), (home, "~"), (outside.into(), outside)] {
             assert_eq!(display(&path), text);
             assert_eq!(parse_dir(&format!("{text}/")), Some(path));
         }
@@ -130,7 +131,8 @@ mod tests {
 
     #[test]
     fn removes_only_stale_profiles() {
-        let mut child = Command::new("true").spawn().unwrap();
+        // Program s testy, který jen vypíše jejich seznam a skončí.
+        let mut child = Command::new(std::env::current_exe().unwrap()).arg("--list").stdout(Stdio::null()).spawn().unwrap();
         let dead = child.id();
         child.wait().unwrap();
 

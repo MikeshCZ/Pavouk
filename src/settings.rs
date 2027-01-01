@@ -236,8 +236,9 @@ mod tests {
         assert!(std::fs::read_to_string(&path).unwrap().contains("nove"));
 
         assert_eq!(a.download_dir(), None);
-        a.set_download_dir(Some(Path::new("/data/žluté"))).unwrap();
-        assert_eq!(load().0.download_dir(), Some("/data/žluté".into()));
+        let chosen = Path::new(if cfg!(windows) { r"C:\data\žluté" } else { "/data/žluté" });
+        a.set_download_dir(Some(chosen)).unwrap();
+        assert_eq!(load().0.download_dir().as_deref(), Some(chosen));
         a.set_download_dir(None).unwrap();
         assert_eq!(load().0.download_dir(), None);
 
