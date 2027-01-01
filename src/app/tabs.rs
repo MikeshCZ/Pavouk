@@ -319,11 +319,11 @@ impl App {
     }
 
     pub(super) fn show(&mut self, page: Page, nav: Nav) {
-        // Rozepsaná adresa, hledání, zkratka, nastavení a otázka zůstanou.
+        // Rozepsaná adresa, hledání, zkratka, nastavení, vyhledávače a otázka zůstanou.
         // Pole, čísla a osnova patřily k předchozí stránce.
         let keep = match &self.mode {
             Mode::Prompt(p) => !matches!(p.kind, PromptKind::Field(_) | PromptKind::Heading(_)),
-            Mode::Settings { .. } | Mode::Ask { .. } | Mode::Prefix(_) => true,
+            Mode::Settings { .. } | Mode::Engines { .. } | Mode::Ask { .. } | Mode::Prefix(_) => true,
             Mode::Normal | Mode::Hints { .. } | Mode::Select { .. } | Mode::Outline { .. } => false,
         };
         if !keep {

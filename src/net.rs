@@ -11,6 +11,7 @@ use ureq::ResponseExt;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use url::Url;
 
+use crate::engines::Engines;
 use crate::markdown;
 use crate::pages::{binary_notice, escape, image_page};
 use crate::texts::t;
@@ -354,9 +355,9 @@ fn label_after(s: &str, key: &str) -> Option<String> {
 }
 
 /// Vstup z příkazové řádky. Na rozdíl od adresního řádku má přednost existující soubor, i když vypadá jako adresa.
-pub fn parse_argument(input: impl AsRef<OsStr>) -> Option<Url> {
+pub fn parse_argument(input: impl AsRef<OsStr>, engines: &Engines) -> Option<Url> {
     let path = Path::new(&input);
-    if path.is_file() { file_url(path) } else { parse_input(&path.to_string_lossy()) }
+    if path.is_file() { file_url(path) } else { parse_input(&path.to_string_lossy(), engines) }
 }
 
 fn file_url(path: &Path) -> Option<Url> {
@@ -365,11 +366,14 @@ fn file_url(path: &Path) -> Option<Url> {
     Url::parse(url.as_str()).ok()
 }
 
-/// Vstup z adresního řádku: adresa, cesta k souboru, nebo hledaný výraz.
-pub fn parse_input(input: &str) -> Option<Url> {
+/// Vstup z adresního řádku: adresa, cesta k souboru, nebo hledaný výraz, případně se zkratkou vyhledávače.
+pub fn parse_input(input: &str, engines: &Engines) -> Option<Url> {
     let input = input.trim();
     if input.is_empty() {
         return None;
+    }
+    if let Some(url) = engines.shortcut(input) {
+        return Some(url);
     }
     if ["/", "./", "../", "~/"].iter().any(|p| input.starts_with(p)) {
         return match input.strip_prefix("~/") {
@@ -392,7 +396,7 @@ pub fn parse_input(input: &str) -> Option<Url> {
             return Some(u);
         }
     }
-    Url::parse_with_params("https://html.duckduckgo.com/html/", [("q", input)]).ok()
+    engines.search(input)
 }
 
 #[cfg(test)]
@@ -437,14 +441,15 @@ mod tests {
 
     #[test]
     fn address_bar() {
-        let p = |s| parse_input(s).unwrap().to_string();
+        let p = |s| parse_input(s, &Engines::default()).unwrap().to_string();
         assert_eq!(p("example.com/a"), "https://example.com/a");
         assert_eq!(p("localhost:8000"), "http://localhost:8000/");
         assert_eq!(p("http://x.cz"), "http://x.cz/");
-        assert_eq!(p("kde je kůň"), "https://html.duckduckgo.com/html/?q=kde+je+k%C5%AF%C5%88");
+        assert_eq!(p("kde je kůň"), "https://html.duckduckgo.com/html/?q=kde%20je%20k%C5%AF%C5%88");
         assert_eq!(p("rust"), "https://html.duckduckgo.com/html/?q=rust");
         assert_eq!(p("/tmp/a.html"), "file:///tmp/a.html");
-        assert!(parse_input("  ").is_none());
+        assert_eq!(p("w a.cz/b"), "https://cs.wikipedia.org/w/index.php?search=a.cz%2Fb");
+        assert!(parse_input("  ", &Engines::default()).is_none());
         // Cesta se nesmí odeslat do vyhledávače.
         let parent = p("../a b.html");
         assert!(parent.starts_with("file:///") && parent.ends_with("/a%20b.html") && !parent.contains(".."), "{parent}");
@@ -454,14 +459,14 @@ mod tests {
     #[test]
     fn argument_prefers_existing_file() {
         // Testy běží ve složce projektu.
-        let p = |s| parse_argument(s).unwrap();
+        let p = |s| parse_argument(s, &Engines::default()).unwrap();
         for name in ["Cargo.toml", "src/main.rs"] {
             assert_eq!(p(name).to_file_path().unwrap(), std::path::absolute(name).unwrap());
         }
         assert_eq!(p("chybi.toml").as_str(), "https://chybi.toml/");
         // Složka není soubor.
         assert_eq!(p("src").as_str(), "https://html.duckduckgo.com/html/?q=src");
-        assert!(parse_argument("").is_none());
+        assert!(parse_argument("", &Engines::default()).is_none());
     }
 
     /// Server posílá data, dokud druhá strana nezavře spojení. Vrací, kolik jich odeslal.

@@ -6,6 +6,7 @@ use ratatui::crossterm::event::{
 use ratatui::layout::{Margin, Position, Rect};
 
 use super::App;
+use super::engines::Part;
 use super::tabs::Nav;
 use super::suggest::Suggest;
 use super::view::Found;
@@ -28,6 +29,8 @@ pub(super) enum PromptKind {
     Heading(usize),
     /// Složka pro stažené soubory, píše se v nabídce nastavení.
     DownloadDir,
+    /// Údaj o vyhledávači, píše se v okně s vyhledávači.
+    Engine(Part),
 }
 
 pub(super) struct Prompt {
@@ -52,6 +55,8 @@ pub(super) enum Mode {
     Hints { typed: String, new_tab: bool },
     Select { field: usize, index: usize },
     Settings { index: usize },
+    /// Okno s vyhledávači, otevírá se z nastavení.
+    Engines { index: usize },
     /// Osnova stránky s vybraným nadpisem. Když se v ní hledá, nahradí ji `PromptKind::Heading`.
     Outline { index: usize },
     /// `yes` je právě vybraná odpověď.
@@ -145,6 +150,10 @@ impl App {
             Mode::Settings { index } => {
                 let index = *index;
                 self.key_settings(key, index);
+            }
+            Mode::Engines { index } => {
+                let index = *index;
+                self.key_engines(key, index);
             }
             Mode::Outline { .. } => self.key_outline(key),
             Mode::Ask { question, yes } => {
@@ -367,6 +376,10 @@ impl App {
                 self.mode = Mode::Ask { question: Question::ClearHistory, yes: false };
                 return;
             }
+            KeyCode::Enter | KeyCode::Char(' ') if Setting::ALL[index] == Setting::SearchEngines => {
+                self.mode = Mode::Engines { index: 0 };
+                return;
+            }
             KeyCode::Left | KeyCode::Right if Setting::ALL[index].count() == 0 => index,
             KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right => {
                 let setting = Setting::ALL[index];
@@ -449,8 +462,13 @@ impl App {
         }
     }
 
-    /// Zahodí rozepsaný text. Z hledání v osnově se vrátí k celé osnově a ze složky k nastavení.
+    /// Zahodí rozepsaný text. Z hledání v osnově se vrátí k celé osnově, ze složky k nastavení a z vyhledávače k jejich seznamu.
     fn close_prompt(&mut self) {
+        if let Some(index) = self.engines_index() {
+            self.message = None;
+            self.mode = Mode::Engines { index };
+            return;
+        }
         if let Some(index) = self.settings_index() {
             self.mode = Mode::Settings { index };
             return;
@@ -476,12 +494,12 @@ impl App {
         match kind {
             PromptKind::Command if text.trim() == "q" => self.ask_to_quit(),
             PromptKind::Address | PromptKind::Command => {
-                if let Some(url) = net::parse_input(&text) {
+                if let Some(url) = net::parse_input(&text, &self.settings.engines()) {
                     self.navigate(Request::get(url), Nav::Push);
                 }
             }
             PromptKind::NewTab => {
-                let request = net::parse_input(&text).map_or_else(|| about("home"), Request::get);
+                let request = net::parse_input(&text, &self.settings.engines()).map_or_else(|| about("home"), Request::get);
                 self.open_tab(request, false);
             }
             PromptKind::Search => {
@@ -489,6 +507,7 @@ impl App {
                 self.find(true, true);
             }
             PromptKind::DownloadDir => self.set_download_dir(&text),
+            PromptKind::Engine(part) => self.confirm_engine(part, &text),
             PromptKind::Heading(index) => self.go_to_heading(index, &text),
             PromptKind::Field(i) => {
                 self.tabs.view_mut().page.fields[i].value = text;
@@ -507,7 +526,7 @@ impl App {
     /// Myš v nabídce nad stránkou: kliknutí znamená totéž co výběr a Enter, kolečko posouvá výběr.
     fn mouse_in_window(&mut self, mouse: MouseEvent) {
         let press = |app: &mut Self, code| app.key(KeyEvent::from(code));
-        let menu = matches!(self.mode, Mode::Settings { .. } | Mode::Select { .. });
+        let menu = matches!(self.mode, Mode::Settings { .. } | Mode::Engines { .. } | Mode::Select { .. });
         let at = Position::new(mouse.column, mouse.row);
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {}
@@ -525,6 +544,13 @@ impl App {
                 let (area, rows, first) = self.settings_window(index);
                 if let Some(index) = row(area, rows, first) {
                     self.mode = Mode::Settings { index };
+                    press(self, KeyCode::Enter);
+                }
+            }
+            Mode::Engines { index } => {
+                let (area, rows, first) = self.engines_window(index);
+                if let Some(index) = row(area, rows, first) {
+                    self.mode = Mode::Engines { index };
                     press(self, KeyCode::Enter);
                 }
             }

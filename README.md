@@ -43,6 +43,7 @@ Click an image to enlarge it.
 
 - tabs, bookmarks and search on the page, which does not mind missing accents
 - persistent history and an address bar that suggests pages from it and from bookmarks
+- a choice of search engines with shortcuts, such as `w spider` for Wikipedia
 - page outline for jumping to a heading
 - formatted Markdown files, both local and from the web
 - optional restoring of tabs on the next start
@@ -136,6 +137,7 @@ Real images, sharp video and PDF in `tdf` need a terminal with a graphics protoc
 ```sh
 pavouk                                   # home page
 pavouk en.wikipedia.org                  # address, file or search terms
+pavouk w spider                          # search with a shortcut, here on Wikipedia
 pavouk page.html                         # a file in the current folder takes precedence over the web
 pavouk --reader en.wikipedia.org         # start in reader mode
 pavouk --dump --width 80 michalsara.cz   # print as text, can be combined with --reader
@@ -167,7 +169,7 @@ The same overview is shown in the program with `?` or `F1`. The shortcuts are ba
 
 | Key | Action |
 | --- | --- |
-| `o`, `:`, `Ctrl+L` | enter an address or a search term for DuckDuckGo; suggests bookmarks and history |
+| `o`, `:`, `Ctrl+L` | enter an address or a search term, also with a search engine shortcut; suggests bookmarks and history |
 | `e` | edit the current address |
 | `Tab` / `Shift+Tab` | next / previous link or field |
 | `Enter`, click | open a link, edit a field, press a button, play audio or video |
@@ -229,6 +231,7 @@ The `S` key opens a menu with the main settings. Pick a row with the arrows, cha
 | History | one year | one month, off, no limit | |
 | Delete history | | | |
 | Download to | the system folder for downloads | any folder | |
+| Search engines | DuckDuckGo | your own list, see [Search engines](#search-engines) | |
 | Language | same as system | Čeština, English | |
 
 A change in the menu applies at once and is kept for the next start. The `zi`, `zw`, `zr` and `zt` keys only last until you quit.
@@ -244,6 +247,24 @@ If a video does not show or the picture is broken, set **Video in terminal** to 
 The language also applies to `--help`, error messages and this README. “Same as system” follows the `LC_ALL`, `LC_MESSAGES` and `LANG` variables, and the system settings on macOS when they name no language. On a Czech system it means Czech, on any other English. Websites that come in several languages are asked for the same one; only pages loaded with `J` follow the language of Firefox.
 
 With **Restore tabs** on, starting without an address brings back the tabs that were open last time. Pavouk remembers their addresses and roughly where you were on the page, but not the back and forward history. Only the tab on the screen loads right away, the others when you switch to them. Tabs are also saved while Pavouk runs, so they come back even after you close the terminal. If you start Pavouk with an address, it opens only that and keeps the saved tabs for the next time. Likewise, a second Pavouk running next to the first one starts with the home page and does not save its tabs. Turning the setting off deletes the saved tabs when you quit.
+
+### Search engines
+
+Anything in the address bar that does not look like an address is searched with the default search engine. When the text starts with a shortcut and a space, the engine of that shortcut is used: `w spider` searches Wikipedia. The same works in a new tab, on the home page and on the command line. A shortcut alone, without a search term, is searched as an ordinary word.
+
+| Shortcut | Search engine |
+| --- | --- |
+| `d` | DuckDuckGo |
+| `w` | Wikipedia in the language of the interface |
+| `sz` | Seznam (Czech) |
+| `br` | Brave |
+| `gh` | GitHub repositories |
+
+A shortcut takes precedence over an ordinary word, so `d minor scale` searches DuckDuckGo for “minor scale”. If that bothers you, change the shortcut, or type another one before the text, such as `d d minor scale`.
+
+To edit the list, use the **Search engines** row in the settings. `Enter` changes the selected engine, `a` adds a new one, `d` deletes it and Space makes it the default. When editing, Pavouk asks for the shortcut, name and address one by one. To find the address, search for something on the website and replace the search term in the address of the results with `%s`, for example `https://www.example.com/search?q=%s`. `%l` is replaced with the language of the interface, `cs` or `en`.
+
+The search engine has to work without JavaScript and cookie consent, which Google, for example, does not.
 
 ### History and suggestions
 

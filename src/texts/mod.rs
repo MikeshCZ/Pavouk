@@ -31,6 +31,11 @@ pub fn choose(choice: usize) {
     });
 }
 
+/// Kód vybraného jazyka.
+pub fn code() -> &'static str {
+    LANGUAGES[current::get()].0
+}
+
 /// Pořadí jazyka, který nejlíp odpovídá označení jako `cs-CZ` nebo `cs_CZ.UTF-8`.
 fn best(locale: Option<&str>) -> usize {
     let code = locale.and_then(|l| l.split(['-', '_', '.', '@']).next()).unwrap_or("");
@@ -83,6 +88,7 @@ pub struct Texts {
     pub messages: Messages,
     pub downloads: Downloads,
     pub settings: Settings,
+    pub engines: Engines,
     pub outline: Outline,
     pub suggest: Suggest,
     pub history: History,
@@ -264,6 +270,29 @@ pub struct Settings {
     pub video_only_text: Fill,
     pub video_text: Fill,
     pub video_best: Fill,
+}
+
+/// Okno s vyhledávači.
+pub struct Engines {
+    /// I jako řádek v nastavení.
+    pub title: Text,
+    pub keys: Text,
+    /// Vysvětlivka v nastavení.
+    pub hint: Text,
+    /// Značka u výchozího vyhledávače.
+    pub default: Text,
+    pub wikipedia: Text,
+    pub keyword_prompt: Text,
+    pub keyword_hint: Text,
+    pub keyword_invalid: Text,
+    /// Doplní se vyhledávač, který ji používá.
+    pub keyword_taken: Fill,
+    pub name_prompt: Text,
+    pub name_hint: Text,
+    pub url_prompt: Text,
+    pub url_hint: Text,
+    pub url_invalid: Text,
+    pub last_one: Text,
 }
 
 /// Nastavení a popisy jeho možností v pořadí, v jakém se přepínají.

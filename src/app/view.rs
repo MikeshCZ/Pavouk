@@ -305,7 +305,7 @@ impl App {
             Setting::Language => self.language,
             Setting::RestoreTabs => self.restore_tabs.into(),
             Setting::History => self.history.keep as usize,
-            Setting::ClearHistory | Setting::DownloadDir => 0,
+            Setting::ClearHistory | Setting::DownloadDir | Setting::SearchEngines => 0,
         }
     }
 
@@ -345,7 +345,7 @@ impl App {
             }
             // Kratší doba se projeví až při dalším spuštění, takže se dá přes nabídku bezpečně přejít.
             Setting::History => self.history.keep = Keep::ALL[(self.history.keep as usize + step) % count],
-            Setting::ClearHistory | Setting::DownloadDir => {}
+            Setting::ClearHistory | Setting::DownloadDir | Setting::SearchEngines => {}
             Setting::Language => {
                 self.language = (self.language + step) % count;
                 texts::choose(self.language);

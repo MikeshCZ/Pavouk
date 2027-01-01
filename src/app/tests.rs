@@ -1225,6 +1225,96 @@ fn address_suggests_known_pages() {
     }
 }
 
+/// Otevře okno s vyhledávači.
+fn open_engines(t: &mut Tester) {
+    t.press("S");
+    let steps = Setting::SearchEngines.position();
+    t.press(&"j".repeat(steps));
+    t.press("\n");
+}
+
+#[test]
+fn edits_search_engines() {
+    let mut t = Tester::with_page("engines", "<title>A</title>");
+    let keywords = |t: &Tester| {
+        assert_eq!(t.app.settings.engines(), start(&t.dir).settings.engines());
+        t.app.settings.engines().list().iter().map(|e| e.keyword.clone()).collect::<Vec<_>>().join(" ")
+    };
+    t.press("S");
+    assert!(t.screen().contains("Vyhledávače         DuckDuckGo"), "{}", t.screen());
+    t.press("\x1b");
+    open_engines(&mut t);
+    let screen = t.screen();
+    for text in ["┐Vyhledávače┌", "d    DuckDuckGo", "výchozí │", "w    Wikipedie", "https://html.duckduckgo.com/html/?q=%s", "┘Enter upraví", "Esc zpět└"] {
+        assert!(screen.contains(text), "{text}: {screen}");
+    }
+
+    // Nový vyhledávač. Špatný údaj jde opravit, než se okno zeptá na další.
+    t.press("aw\n");
+    assert!(t.screen().contains("Tuhle zkratku už má Wikipedie.") && t.screen().contains("Zkratka: w"), "{}", t.screen());
+    t.press(" x\n");
+    assert!(t.screen().contains("jedno slovo bez mezer"));
+    t.ctrl('u');
+    t.press("x\n");
+    assert!(t.screen().contains("Název: ") && t.screen().contains("Jméno do seznamu"));
+    t.press("\na.cz\n");
+    assert!(t.screen().contains("obsahovat %s") && t.screen().contains("Adresa: a.cz"));
+    t.press("/%s\n");
+    assert_eq!((keywords(&t).as_str(), t.app.engines_index(), t.message()), ("d w sz br gh x", Some(5), ""));
+    assert!(t.screen().contains("x    x ") && t.screen().contains("https://a.cz/%s"), "{}", t.screen());
+
+    // Mezerník, úprava, mazání. Esc uprostřed úprav nic nezmění.
+    t.press(" ");
+    assert_eq!((keywords(&t).as_str(), t.app.engines_index()), ("x d w sz br gh", Some(0)));
+    t.press("\ny\nz\n\x1b");
+    assert_eq!((keywords(&t).as_str(), t.app.engines_index()), ("x d w sz br gh", Some(0)));
+    t.press("\ny\nz\n\n");
+    assert_eq!(t.app.settings.engines().list()[0].name, "xz");
+    click(&mut t, "Seznam");
+    assert!(t.screen().contains("Zkratka: sz"));
+    t.press("\x1bddd");
+    assert_eq!((keywords(&t).as_str(), t.app.engines_index()), ("xy d w", Some(2)));
+    t.press("ddd");
+    assert_eq!((keywords(&t).as_str(), t.message()), ("xy", "Poslední vyhledávač smazat nejde"));
+    t.press("\x1b");
+    assert_eq!(t.app.settings_index(), Some(Setting::SearchEngines.position()));
+}
+
+#[test]
+fn searches_through_chosen_engine() {
+    let (url, _server) = serve("200 OK\r\nContent-Type: text/html\r\nContent-Length: 23", b"<title>Nalezeno</title>");
+    let mut t = Tester::new("engine-search");
+    open_engines(&mut t);
+    t.press(&format!("ax\nX\n{url}x?%s\na"));
+    t.press(&format!("v\nV\n{url}v?%s\n \x1b\x1b"));
+    // Adresní řádek, nový panel i domovská stránka.
+    for (keys, found) in [("ox a b\n", "x?a%20b"), ("ox\n", "v?x"), ("tx c\n", "x?c"), ("ghix č\n", "x?%C4%8D"), ("ghipavouk\n", "v?pavouk")] {
+        t.press(keys);
+        t.wait();
+        assert_eq!((t.title(), t.view().page.url.as_str()), ("Nalezeno", format!("{url}{found}").as_str()), "{keys}");
+    }
+    // Cizí stránka se na domovské hledání napojit nesmí.
+    let mut t = Tester::with_page("engine-foreign", "<title>A</title><form action='about:search'><input name=q></form>");
+    t.press("ix\n");
+    assert!(t.app.tabs.current().loading.is_none() && t.message().contains("about:"), "{}", t.message());
+}
+
+#[test]
+fn search_engine_texts_fit() {
+    for language in 1..Setting::Language.count() {
+        crate::texts::choose(language);
+        let mut t = Tester::with_page("engine-texts", "");
+        crate::texts::choose(language);
+        open_engines(&mut t);
+        for keys in ["", "a", "\n", "x\n", "\n", "\n"] {
+            t.press(keys);
+            let screen = t.screen();
+            // V záhlaví je zkrácená adresa stránky.
+            assert!(!screen.lines().skip(1).any(|l| l.contains('…')), "{screen}");
+        }
+    }
+}
+
 #[test]
 fn switches_theme() {
     use ratatui::style::{Color, Modifier};

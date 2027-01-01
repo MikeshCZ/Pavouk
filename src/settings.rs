@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+use crate::engines::Engines;
 use crate::storage;
 use crate::texts::t;
 
@@ -26,13 +27,15 @@ pub enum Setting {
     ClearHistory,
     /// Složka pro stažené soubory. Nemá možnosti, píše se.
     DownloadDir,
+    /// Vyhledávače a jejich zkratky. Upravují se ve vlastním okně.
+    SearchEngines,
     /// Jazyk rozhraní.
     Language,
 }
 
 impl Setting {
     /// Pořadí v nabídce.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Images,
         Self::Wide,
         Self::Reader,
@@ -42,6 +45,7 @@ impl Setting {
         Self::History,
         Self::ClearHistory,
         Self::DownloadDir,
+        Self::SearchEngines,
         Self::Language,
     ];
 
@@ -61,6 +65,7 @@ impl Setting {
             Self::History => "history",
             Self::ClearHistory => "clear_history",
             Self::DownloadDir => "download_dir",
+            Self::SearchEngines => "search_engines",
             Self::Language => "language",
         }
     }
@@ -76,6 +81,7 @@ impl Setting {
             Self::History => t().settings.history.label,
             Self::ClearHistory => t().settings.clear_history,
             Self::DownloadDir => t().settings.download_dir,
+            Self::SearchEngines => t().engines.title,
             Self::Language => t().settings.language.label,
         }
     }
@@ -94,7 +100,7 @@ impl Setting {
             Self::RestoreTabs => (vec![false.into(), true.into()], &texts.restore_tabs.values),
             // Pořadí odpovídá `Keep`.
             Self::History => (vec!["year".into(), "month".into(), false.into(), "forever".into()], &texts.history.values),
-            Self::ClearHistory | Self::DownloadDir => (Vec::new(), &[]),
+            Self::ClearHistory | Self::DownloadDir | Self::SearchEngines => (Vec::new(), &[]),
             // Pořadí odpovídá `texts::choose`.
             Self::Language => (vec!["auto".into(), "cs".into(), "en".into()], &texts.language.values),
         };
@@ -159,15 +165,35 @@ impl Settings {
         self.write(Setting::DownloadDir, dir.map(|path| path.to_string_lossy().into()))
     }
 
+    pub fn engines(&self) -> Engines {
+        Engines::from_json(self.saved.get(Setting::SearchEngines.key()))
+    }
+
+    /// Změní seznam vyhledávačů.
+    pub fn change_engines(&mut self, change: impl FnOnce(&mut Engines)) -> io::Result<()> {
+        let key = Setting::SearchEngines.key();
+        self.edit(|saved| {
+            let mut engines = Engines::from_json(saved.get(key));
+            change(&mut engines);
+            saved.insert(key.into(), engines.to_json());
+        })
+    }
+
     fn write(&mut self, setting: Setting, value: Option<Value>) -> io::Result<()> {
+        self.edit(|saved| {
+            match value {
+                Some(value) => saved.insert(setting.key().into(), value),
+                None => saved.remove(setting.key()),
+            };
+        })
+    }
+
+    fn edit(&mut self, change: impl FnOnce(&mut Map<String, Value>)) -> io::Result<()> {
         let path = self.path.as_ref().ok_or_else(|| io::Error::other(t().storage.no_home_reason))?;
         let _lock = storage::lock(path)?;
         // Vadný soubor se nepřepisuje, ať se dá zachránit.
         let mut saved = read(path)?;
-        match value {
-            Some(value) => saved.insert(setting.key().into(), value),
-            None => saved.remove(setting.key()),
-        };
+        change(&mut saved);
         storage::replace(path, &serde_json::to_vec_pretty(&saved)?)?;
         self.saved = saved;
         Ok(())
@@ -196,16 +222,16 @@ mod tests {
 
         let ((mut a, warning), (mut b, _)) = (load(), load());
         assert_eq!(warning, None);
-        assert_eq!(values(), [0; 10]);
+        assert_eq!(values(), [0; 11]);
         a.set(Setting::TextVideo, 1).unwrap();
         b.set(Setting::Images, 2).unwrap();
-        assert_eq!(values(), [2, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
+        assert_eq!(values(), [2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
         b.set(Setting::Images, 1).unwrap();
-        assert_eq!(values(), [1, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
+        assert_eq!(values(), [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
 
         // Neznámé klíče mohla uložit novější verze.
         std::fs::write(&path, r#"{"nove": 1, "images": false, "wide": "ano", "reader": true, "language": "en"}"#).unwrap();
-        assert_eq!(values(), [2, 0, 1, 0, 0, 0, 0, 0, 0, 2]);
+        assert_eq!(values(), [2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2]);
         a.set(Setting::Reader, 0).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().contains("nove"));
 
@@ -214,6 +240,12 @@ mod tests {
         assert_eq!(load().0.download_dir(), Some("/data/žluté".into()));
         a.set_download_dir(None).unwrap();
         assert_eq!(load().0.download_dir(), None);
+
+        // Změna vychází z toho, co mezitím uložil jiný Pavouk.
+        a.change_engines(|e| e.remove("sz")).unwrap();
+        b.change_engines(|e| e.make_default("w")).unwrap();
+        let keywords: Vec<_> = load().0.engines().list().iter().map(|e| e.keyword.clone()).collect();
+        assert_eq!(keywords, ["w", "d", "br", "gh"]);
 
         std::fs::write(&path, "nesmysl").unwrap();
         assert!(load().1.is_some());

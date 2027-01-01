@@ -4,6 +4,7 @@ mod clipboard;
 mod cookies;
 mod download;
 mod drawing;
+mod engines;
 mod history;
 mod images;
 mod js;
@@ -74,8 +75,8 @@ fn main() -> ExitCode {
         return fail(t().cli.page_without_address);
     }
     let url = match &internal {
-        Some(page) => net::parse_input(page),
-        None => net::parse_argument(words.join(OsStr::new(" "))),
+        Some(page) => net::parse_input(page, &settings.engines()),
+        None => net::parse_argument(words.join(OsStr::new(" ")), &settings.engines()),
     };
     if dump {
         let Some(url) = url else { return fail(t().cli.missing_address) };

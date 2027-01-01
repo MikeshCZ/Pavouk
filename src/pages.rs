@@ -91,7 +91,7 @@ pub fn internal_page(url: Url, bookmarks: &Bookmarks, history: &History) -> Opti
     let html = match url.path() {
         "home" => format!(
             "<title>Pavouk</title><img src='about:logo' width=180 alt=''><h1>Pavouk <x-right>v{}</x-right></h1>
-            <form action='https://html.duckduckgo.com/html/'><input name=q size=40 placeholder='{}'>
+            <form action='about:search'><input name=q size=40 placeholder='{}'>
             <input type=submit value='{}'></form>
             <p>{}</p>
             <fieldset><legend>{}</legend>{}</fieldset>",
@@ -236,7 +236,9 @@ mod tests {
             for item in &layout.items {
                 let Item::Link(href) = item else { panic!("nečekaný prvek {item:?}") };
                 let known = href.strip_prefix("about:").is_some_and(|name| static_page(name).is_some());
-                assert!(href.starts_with("https://") || known, "{href}");
+                let place = href.strip_prefix('#').map(|id| percent_encoding::percent_decode_str(id).decode_utf8_lossy());
+                let here = place.is_some_and(|id| layout.anchors.contains_key(&*id));
+                assert!(href.starts_with("https://") || known || here, "{href}");
             }
             let html = readme();
             assert!(html.contains("about:napis") && !html.contains("assets/"));

@@ -222,7 +222,15 @@ impl App {
     }
 
     pub(super) fn submit(&mut self, field: usize) {
-        match self.tabs.view().page.submit(field) {
+        let page = &self.tabs.view().page;
+        match page.submit(field) {
+            // Hledání na domovské stránce.
+            Ok(req) if req.url.scheme() == "about" && page.url.scheme() == "about" => {
+                let text = req.url.query_pairs().find(|(name, _)| name == "q").map(|(_, text)| text.into_owned());
+                if let Some(url) = self.settings.engines().search(&text.unwrap_or_default()) {
+                    self.navigate(Request::get(url), Nav::Push);
+                }
+            }
             Ok(req) if matches!(req.url.scheme(), "http" | "https") => self.navigate(req, Nav::Push),
             Ok(req) => self.message = Some((t().messages.form_target)(&req.url.scheme())),
             Err(e) => self.message = Some(e),

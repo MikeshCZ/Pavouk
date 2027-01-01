@@ -41,6 +41,7 @@ Kliknutím se obrázek zvětší.
 
 - panely, záložky a hledání na stránce, kterému nevadí chybějící háčky a čárky
 - trvalá historie a adresní řádek, který z ní a ze záložek napovídá
+- volba vyhledávače a zkratky pro hledání, třeba `w pavouk` na Wikipedii
 - osnova stránky pro rychlý skok na nadpis
 - naformátované soubory v markdownu, místní i z webu
 - volitelné obnovení panelů po dalším spuštění
@@ -134,6 +135,7 @@ Skutečné obrázky, ostré video a PDF v `tdf` vyžadují terminál s grafický
 ```sh
 pavouk                                   # domovská stránka
 pavouk cs.wikipedia.org                  # adresa, soubor nebo hledaný výraz
+pavouk w pavouk                          # hledání se zkratkou, tady na Wikipedii
 pavouk stranka.html                      # soubor z aktuální složky má přednost před webem
 pavouk --reader cs.wikipedia.org         # spustit v režimu čtení
 pavouk --dump --width 80 michalsara.cz   # výpis do textu, jde spojit s --reader
@@ -165,7 +167,7 @@ Stejný přehled zobrazí přímo v programu klávesa `?` nebo `F1`. Zkratky vyc
 
 | Klávesa | Akce |
 | --- | --- |
-| `o`, `:`, `Ctrl+L` | zadat adresu nebo výraz, který se vyhledá přes DuckDuckGo; napovídá ze záložek a historie |
+| `o`, `:`, `Ctrl+L` | zadat adresu nebo hledaný výraz, i se zkratkou vyhledávače; napovídá ze záložek a historie |
 | `e` | upravit současnou adresu |
 | `Tab` / `Shift+Tab` | další / předchozí odkaz nebo pole |
 | `Enter`, kliknutí | otevřít odkaz, upravit pole, stisknout tlačítko, přehrát zvuk nebo video |
@@ -227,6 +229,7 @@ Klávesa `S` otevře nabídku hlavních nastavení. Šipkami vybereš řádek, `
 | Historie | rok | měsíc, vypnutá, bez omezení | |
 | Smazat historii | | | |
 | Stahovat do | složka systému pro stažené soubory | libovolná složka | |
+| Vyhledávače | DuckDuckGo | vlastní seznam, viz [Vyhledávače](#vyhledávače) | |
 | Jazyk / Language | podle systému | Čeština, English | |
 
 Změna v nabídce platí hned a zůstane i po dalším spuštění. Klávesy `zi`, `zw`, `zr` a `zt` přepínají jen do ukončení programu.
@@ -242,6 +245,24 @@ Když se video nezobrazí nebo je obraz rozbitý, přepni **Video v terminálu**
 Jazyk platí i pro `--help`, chybové hlášky a tohle README. „Podle systému“ se řídí proměnnými `LC_ALL`, `LC_MESSAGES` a `LANG`, a když v nich na macOS žádný jazyk není, nastavením systému. V českém systému to znamená češtinu, v každém jiném angličtinu. O stejný jazyk si Pavouk řekne i webům, které jich nabízejí víc; jen stránky načtené přes `J` se řídí jazykem Firefoxu.
 
 Se zapnutým **Obnovit panely** se po spuštění bez adresy vrátí panely, které zůstaly otevřené minule. Pamatuje se jejich adresa a přibližné místo na stránce, historie zpět a vpřed ne. Hned se načte jen panel na obrazovce, ostatní až po přepnutí na ně. Panely se ukládají i za běhu, takže se vrátí i po zavření terminálu. Když Pavouka spustíš s adresou, otevře jen ji a uložené panely nechá na příště. Stejně tak druhý Pavouk spuštěný vedle prvního začne s domovskou stránkou a svoje panely neuloží. Vypnutím se uložené panely při ukončení smažou.
+
+### Vyhledávače
+
+Co v adresním řádku nevypadá jako adresa, to Pavouk vyhledá výchozím vyhledávačem. Když výraz začíná zkratkou a mezerou, použije se její vyhledávač: `w pavouk` hledá na Wikipedii. Stejně to funguje v novém panelu, na domovské stránce i v příkazové řádce. Samotná zkratka bez výrazu se vyhledá jako obyčejné slovo.
+
+| Zkratka | Vyhledávač |
+| --- | --- |
+| `d` | DuckDuckGo |
+| `w` | Wikipedie v jazyce rozhraní |
+| `sz` | Seznam |
+| `br` | Brave |
+| `gh` | repozitáře na GitHubu |
+
+Zkratka má přednost i před běžným slovem, takže `d moll stupnice` vyhledá na DuckDuckGo „moll stupnice“. Když ti to vadí, zkratku změň, nebo před výraz napiš ještě jednu, třeba `d d moll stupnice`.
+
+Seznam upravíš v nastavení na řádku **Vyhledávače**. `Enter` změní vybraný vyhledávač, `a` přidá nový, `d` ho smaže a mezerník z něj udělá výchozí. Při úpravě se Pavouk postupně zeptá na zkratku, název a adresu. Adresu zjistíš tak, že na daném webu něco vyhledáš a v adrese výsledků nahradíš hledaný výraz za `%s`, například `https://www.example.com/hledat?q=%s`. Na místo `%l` se doplní jazyk rozhraní, `cs` nebo `en`.
+
+Vyhledávač musí fungovat bez JavaScriptu a souhlasu s cookies, což třeba Google nesplňuje.
 
 ### Historie a napovídání
 
@@ -308,6 +329,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/app/restore.rs` | obnovení panelů po spuštění |
 | `src/app/tabs.rs` | panely a jejich historie zpět a vpřed |
 | `src/app/navigate.rs` | načítání stránek, odkazy a formuláře |
+| `src/app/engines.rs` | okno s vyhledávači |
 | `src/app/outline.rs` | osnova stránky |
 | `src/app/suggest.rs` | napovídání v adresním řádku |
 | `src/app/download.rs` | stahování vybraného odkazu a složka pro ně |
@@ -330,6 +352,7 @@ Ve složce `.vscode` je připravené ladění (F5) a úlohy pro debug i release.
 | `src/pages.rs` | vnitřní stránky: domovská, nápověda, README, licence, chyby |
 | `src/markdown.rs` | převod markdownu na HTML |
 | `src/youtube.rs` | rozpoznání videí z YouTube a jejich stránka |
+| `src/engines.rs` | vyhledávače a jejich zkratky |
 | `src/search.rs` | hledání textu na stránce |
 | `src/reader.rs` | hledání článku pro režim čtení |
 | `src/player.rs` | zvuk, video a PDF v terminálu |

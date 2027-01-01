@@ -2,6 +2,7 @@
 
 mod download;
 mod draw;
+mod engines;
 mod input;
 mod media;
 mod navigate;
@@ -27,6 +28,7 @@ use ratatui_image::picker::cap_parser::QueryStdioOptions;
 use ratatui_image::picker::{Capability, Picker, ProtocolType};
 use url::Url;
 
+use self::engines::Draft;
 use self::input::Mode;
 use self::tabs::{Tab, Tabs};
 use self::view::{Look, View};
@@ -69,6 +71,8 @@ struct App {
     download_dir: Option<PathBuf>,
     default_download_dir: Option<PathBuf>,
     settings: Settings,
+    /// Vyhledávač rozepsaný v okně s vyhledávači.
+    draft: Draft,
     /// Obnovovat panely po dalším spuštění.
     restore_tabs: bool,
     session_path: Option<PathBuf>,
@@ -233,6 +237,7 @@ impl App {
             appearance: Appearance::ALL[settings.get(Setting::Theme)],
             truecolor: truecolor(),
             settings,
+            draft: Draft::default(),
             shared_memory: false,
             redraw: false,
             playback: None,

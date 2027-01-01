@@ -9,6 +9,7 @@ use ratatui_image::sliced::{SignedPosition, SlicedImage};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::App;
+use super::engines::Part;
 use super::input::{Mode, PromptKind, Question};
 use super::outline::Outline;
 use super::suggest::short_address;
@@ -18,6 +19,7 @@ use crate::images::Show;
 use crate::page::{Kind, clean};
 use crate::player::{self, Playback};
 use crate::render::{Item, Media};
+use crate::engines::Engine;
 use crate::settings::Setting;
 use crate::texts::t;
 use crate::theme::{self, Appearance};
@@ -101,6 +103,9 @@ impl App {
         }
         if let Some(index) = self.settings_index() {
             self.draw_settings(frame.buffer_mut(), index);
+        }
+        if let Some(index) = self.engines_index() {
+            self.draw_engines(frame.buffer_mut(), index);
         }
         if let Some(outline) = self.outline() {
             self.draw_outline(frame.buffer_mut(), &outline);
@@ -187,7 +192,7 @@ impl App {
         // Čísla odkazů ani výběr by přes obrázek nebyly vidět, tak ho na chvíli nahradí popisek.
         let show = match &self.mode {
             Mode::Normal | Mode::Prefix(_) => true,
-            Mode::Prompt(p) => !matches!(p.kind, PromptKind::Heading(_) | PromptKind::DownloadDir),
+            Mode::Prompt(p) => !matches!(p.kind, PromptKind::Heading(_) | PromptKind::DownloadDir | PromptKind::Engine(_)),
             _ => false,
         };
         let scroll = self.tabs.view().scroll;
@@ -302,6 +307,9 @@ impl App {
                 PromptKind::NewTab => t().screen.new_tab_prompt.to_string(),
                 PromptKind::Search => "/".to_string(),
                 PromptKind::DownloadDir => t().downloads.folder_prompt.to_string(),
+                PromptKind::Engine(Part::Keyword) => t().engines.keyword_prompt.to_string(),
+                PromptKind::Engine(Part::Name) => t().engines.name_prompt.to_string(),
+                PromptKind::Engine(Part::Url) => t().engines.url_prompt.to_string(),
                 PromptKind::Heading(_) => t().outline.prompt.to_string(),
                 PromptKind::Field(i) => {
                     let f = &self.tabs.view().page.fields[i];
@@ -523,13 +531,48 @@ impl App {
 
     /// Okno nastavení, kolik řádků nabídky se do něj vejde a pořadí prvního z nich.
     pub(super) fn settings_window(&self, index: usize) -> (Rect, u16, usize) {
-        let count = Setting::ALL.len() as u16;
-        // Pod seznamem je prázdný řádek a vysvětlivka k vybranému nastavení.
-        let (w, h) = (62.min(self.area.width), (count + 4).min(self.area.height));
+        self.menu_window(Setting::ALL.len() as u16, 62, index)
+    }
+
+    pub(super) fn engines_window(&self, index: usize) -> (Rect, u16, usize) {
+        self.menu_window(self.settings.engines().list().len() as u16, 70, index)
+    }
+
+    fn menu_window(&self, count: u16, width: u16, index: usize) -> (Rect, u16, usize) {
+        // Pod seznamem je prázdný řádek a vysvětlivka k vybranému řádku.
+        let (w, h) = (width.min(self.area.width), (count + 4).min(self.area.height));
         let area = Rect::new(self.area.x + (self.area.width - w) / 2, self.area.y + (self.area.height - h) / 2, w, h);
         let inner = h.saturating_sub(2);
         let rows = if inner >= count + 2 { count } else { inner };
         (area, rows, (index + 1).saturating_sub(rows as usize))
+    }
+
+    fn draw_engines(&self, buf: &mut Buffer, index: usize) {
+        let (area, rows, first) = self.engines_window(index);
+        let texts = &t().engines;
+        self.draw_box(buf, area, texts.title, texts.keys);
+        let inner = area.inner(Margin::new(1, 1));
+        let room = inner.width.saturating_sub(2) as usize;
+        let dim = Style::new().fg(Color::DarkGray);
+        let engines = self.settings.engines();
+        let keyword = |e: &Engine| shorten(&clean(&e.keyword), room / 3);
+        let widest = engines.list().iter().map(|e| keyword(e).width()).max().unwrap_or(0);
+        for (y, (i, engine)) in (inner.y..).zip(engines.list().iter().enumerate().skip(first).take(rows as usize)) {
+            let line = Rect::new(inner.x, y, inner.width, 1);
+            let keyword = keyword(engine);
+            let text = format!("{keyword}{}   {}", " ".repeat(widest - keyword.width()), clean(&engine.name));
+            let end = buf.set_stringn(line.x + 1, y, shorten(&text, room), room, Style::default()).0;
+            let x = line.right().saturating_sub(texts.default.width() as u16 + 1);
+            if i == 0 && x > end {
+                buf.set_string(x, y, texts.default, dim);
+            }
+            if i == index {
+                buf.set_style(line, Style::new().fg(Color::Reset).add_modifier(Modifier::REVERSED));
+            }
+        }
+        if let Some(selected) = engines.list().get(index).filter(|_| inner.height > rows) {
+            buf.set_stringn(inner.x + 1, inner.bottom() - 1, shorten(&self.engine_hint(selected), room), room, dim);
+        }
     }
 
     fn draw_settings(&self, buf: &mut Buffer, index: usize) {
@@ -546,6 +589,7 @@ impl App {
             let value = match setting {
                 // Z dlouhé cesty je důležitější konec.
                 Setting::DownloadDir => shorten_start(&clean(&self.download_dir_text()), room.saturating_sub(widest + 3)),
+                Setting::SearchEngines => clean(&self.settings.engines().list()[0].name),
                 Setting::ClearHistory => (texts.history_entries)(&self.history.visits().len()),
                 _ => setting.value(self.choice(setting)).to_string(),
             };
@@ -588,6 +632,7 @@ impl App {
                 .into(),
                 Setting::ClearHistory => texts.clear_history_hint.into(),
                 Setting::DownloadDir => texts.download_dir_hint.into(),
+                Setting::SearchEngines => t().engines.hint.into(),
                 Setting::Language => texts.language_hint.into(),
                 Setting::TextVideo if self.text_only() => (texts.video_only_text)(&output),
                 Setting::TextVideo if self.text_video => (texts.video_text)(&output),
