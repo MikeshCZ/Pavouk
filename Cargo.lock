@@ -1336,7 +1336,7 @@ dependencies = [
 
 [[package]]
 name = "pavouk"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "base64",
  "directories",
